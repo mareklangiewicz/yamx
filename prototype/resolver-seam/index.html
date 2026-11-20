@@ -1,0 +1,618 @@
+<title>YAMX Resolver Seam</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column; controls row, then a two-column "what you write / what you get" grid that stacks on phones. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --fg: #1b2230; --muted: #5d6677; --line: #dde1e8;
+  --accent: #2c56c9; --accent-soft: #e6ecfb; --bad: #b3261e; --bad-soft: #fbe9e7; --ok: #1e7a46;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --panel: #1a1f28; --fg: #e3e7ee; --muted: #9aa3b3; --line: #2c3340;
+  --accent: #86a6ff; --accent-soft: #222c45; --bad: #ff8a80; --bad-soft: #3a1f1e; --ok: #6fd39b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1a1f28; --fg: #e3e7ee; --muted: #9aa3b3; --line: #2c3340;
+  --accent: #86a6ff; --accent-soft: #222c45; --bad: #ff8a80; --bad-soft: #3a1f1e; --ok: #6fd39b; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; }
+main { max-width: 1100px; margin: 0 auto; display: grid; gap: 20px; }
+h1 { font-size: 1.6rem; margin: 0; text-wrap: balance; }
+h2 { font-size: 0.78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+code, pre, textarea { font-family: var(--mono); font-size: 13px; }
+.intro { display: grid; gap: 8px; }
+.tag { display: inline-block; font: 600 11px var(--mono); letter-spacing: .06em; color: var(--bad); border: 1px solid var(--bad); border-radius: 3px; padding: 1px 6px; }
+.controls { display: grid; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.row > .label { width: 7.5rem; color: var(--muted); font-size: 13px; }
+button { font: 500 13px var(--sans); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .row > .label { width: 100%; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; display: grid; gap: 10px; align-content: start; }
+textarea { width: 100%; box-sizing: border-box; min-height: 13rem; resize: vertical; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+pre { margin: 0; padding: 10px; background: var(--bg); border-radius: 6px; overflow-x: auto; white-space: pre; }
+.note { color: var(--muted); font-size: 13px; }
+.err { border-left: 3px solid var(--bad); background: var(--bad-soft); padding: 8px 10px; border-radius: 4px; font-size: 13px; display: grid; gap: 2px; }
+.err b { font-family: var(--mono); color: var(--bad); }
+.okline { color: var(--ok); font-size: 13px; }
+.tree { font-family: var(--mono); font-size: 13px; overflow-x: auto; }
+.tree div { white-space: pre; }
+.k { color: var(--muted); }
+.t-str { color: var(--fg); } .t-num { color: var(--accent); } .t-bool, .t-null { color: var(--accent); font-weight: 600; }
+.t-other { color: var(--ok); } .t-pos { color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.steps { display: grid; gap: 6px; }
+.steps button { text-align: left; }
+.steps button.done { color: var(--muted); }
+.steps button.next { border-color: var(--accent); }
+.verdict li { margin-bottom: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main>
+  <section class="intro">
+    <span class="tag">PROTOTYPE · THROWAWAY · yamx #16</span>
+    <h1>YAMX resolver seam</h1>
+    <p><strong>Question:</strong> after the core parser stops giving scalars meaning, what is the smallest seam between the core and a resolver that still lets you write a resolver in a few lines, and do scalar tokens need line numbers so resolver errors can name a line?</p>
+    <p class="note">Pick a document, a seam shape and a resolver. The page runs the prototype core (B structure plus the token rules from #15) and resolvers (the typed rules from #18), then shows the code you would write, the value you get back, and what generating it again produces. Every run is real; no output on this page is hard-coded.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Guided walkthroughs</h2>
+    <div class="tabs" id="tabs"></div>
+    <p id="scenario-text"></p>
+    <div class="steps" id="steps"></div>
+  </section>
+
+  <section class="controls panel">
+    <h2>Free play</h2>
+    <div class="row"><span class="label">Document</span><span id="docs" class="row"></span></div>
+    <div class="row"><span class="label">Seam shape</span><span id="seams" class="row"></span></div>
+    <div class="row"><span class="label">Resolver</span><span id="resolvers" class="row"></span></div>
+    <div class="row"><span class="label">Generate a value</span><span id="gens" class="row"></span></div>
+  </section>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>Document (editable)</h2>
+      <textarea id="src" spellcheck="false" aria-label="YAMX document"></textarea>
+      <h2>What you write</h2>
+      <pre id="code"></pre>
+      <h2>The resolver, as a user writes it</h2>
+      <pre id="rcode"></pre>
+    </div>
+    <div class="panel">
+      <h2 id="out-title">What you get</h2>
+      <div id="out"></div>
+      <h2>Generated back with the same resolver</h2>
+      <div id="gen"></div>
+    </div>
+  </section>
+
+  <section class="panel verdict">
+    <h2>What this suggests (draft, for Marek to react to)</h2>
+    <ul>
+      <li><strong>Lines without positioned tokens.</strong> In shapes B and C the core calls the resolver while it still knows the line, so a resolver just throws <code>reject(code, message)</code> and the core adds the line and path. Tokens stay plain strings.</li>
+      <li><strong>Shape A loses the line.</strong> <code>resolve(tree)</code> runs after parsing, so its errors can name only a path such as <code>tools[1].port</code>. A+ gets the line back only by making every leaf a <code>{ token, line }</code> object, and every hand-written walk then has to unwrap it.</li>
+      <li><strong>B vs C is packaging.</strong> They run the same core. C hands one object to both <code>parse</code> and <code>generate</code>, and a user resolver extends <code>typed</code> with a spread. B needs two matched imports and makes it easy to pair a <code>fromToken</code> with the wrong <code>toToken</code>.</li>
+      <li><strong>The resolver sees only the token.</strong> It does not see the key or the path, because per-key typing is StrictYAML's schema idea and is out of scope. So the versions resolver keeps every <code>1.2</code>-shaped token as a string, not just <code>version:</code>.</li>
+      <li><strong>Generate checks every token.</strong> Whatever <code>toToken</code> returns, the core rejects it unless it is a valid core token, so the raw resolver cannot write <code>a: b</code> or <code>"x</code>. The typed resolver writes a string plain only if reading it back gives the same string; otherwise it double-quotes it (<code>no</code> becomes <code>"no"</code>).</li>
+      <li><strong>"Is this a valid token?" belongs in one core function.</strong> Both the core generator and the typed resolver need it. In the Lua prototype the byte rule lived only in the parser, and typed wrote a TAB inside a plain token on the first round trip. So the core should export <code>isToken</code> / <code>is_token</code>.</li>
+      <li><strong>Lua (see <code>seam.lua</code>):</strong> the untyped view is tagged ordered maps of plain strings and never needs <code>null</code>, so <code>null</code> moves into <code>typed.lua</code>. A Lua resolver signals rejection with <code>return nil, code, message</code> instead of throwing, because <code>nil</code> is never a data value. Typed checks the range on the digits before calling <code>tonumber</code>, so Lua 5.1 doubles never round first. Lua 5.4 gets integer-subtype numbers.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+// ===================================================================
+// Pure prototype module: no DOM below this line until "PAGE SHELL".
+// ===================================================================
+const Yamx = (() => {
+  class YamxError extends Error {
+    constructor(code, line, message, path) {
+      super(`${code}${line ? ` line ${line}` : ''}${path ? ` at ${path}` : ''}: ${message}`);
+      Object.assign(this, { code, line, path, detail: message });
+    }
+  }
+  class Reject extends Error { constructor(code, message) { super(message); this.code = code; } }
+  // Resolvers call this; they never know lines or paths.
+  const reject = (code, message) => { throw new Reject(code, message); };
+  const fail = (code, line, message, path) => { throw new YamxError(code, line, message, path); };
+  const showPath = path => path.reduce((s, k) => typeof k === 'number' ? `${s}[${k}]` : s ? `${s}.${k}` : k, '');
+
+  // ---- core token rules (#15): find where a token starts and ends, never its meaning
+  const KEY = /^[a-z_][a-z0-9_-]*$/;
+  const NOT_KEYS = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y', 'n']);
+  const INDICATOR = /^[?:,[\]{}#&*!|>'"%@`]/;
+  function token(rest, line) {
+    if (rest[0] === '"') {
+      let i = 1;
+      for (; i < rest.length && rest[i] !== '"'; i++) if (rest[i] === '\\') i++;
+      if (i >= rest.length) fail('E_SYNTAX', line, 'missing closing double quote');
+      if (!/^( +(#.*)?)?$/.test(rest.slice(i + 1))) fail('E_SYNTAX', line, 'only a comment may follow a closing quote');
+      return rest.slice(0, i + 1);
+    }
+    if (INDICATOR.test(rest)) fail('E_SYNTAX', line, `a plain token cannot start with ${rest[0]}`);
+    const hash = rest.indexOf(' #');
+    const t = (hash < 0 ? rest : rest.slice(0, hash)).trimEnd();
+    if (/: |:$/.test(t)) fail('E_SYNTAX', line, 'a plain token may not contain ": " or end in ":"');
+    return t;
+  }
+  const isToken = t => { try { return typeof t === 'string' && t !== '' && token(t, 0) === t && !/[^\x20-\x7e]/.test(t); } catch { return false; } };
+  function checkKey(key, line, path) {
+    if (!KEY.test(key) || NOT_KEYS.has(key)) fail('E_KEY', line, `bad key ${JSON.stringify(key)}`, path);
+  }
+
+  // Calls leaf(token) and turns a resolver's Reject into a located error.
+  function guard(fn, line, path) {
+    try { return fn(); } catch (e) {
+      if (e instanceof Reject) fail(e.code, line, e.message, showPath(path));
+      throw e;
+    }
+  }
+
+  // ---- core parser: one pass, B structure; leaf(token, line) decides each scalar
+  function core(text, leaf) {
+    if (typeof text !== 'string' || !text) fail('E_EMPTY', 1, 'expected a document');
+    if (!text.endsWith('\n')) fail('E_NEWLINE', text.split('\n').length, 'expected a final LF');
+    const lines = text.slice(0, -1).split('\n');
+    let root, rootEmpty = false, pending = null;
+    const stack = [];
+    const put = (frame, key, v) => frame.kind === 'map' ? frame.node.set(key, v) : (frame.node[key] = v);
+    lines.forEach((raw0, i) => {
+      const line = i + 1;
+      if (/[^\x20-\x7e]/.test(raw0)) fail('E_CHARACTER', line, 'unsupported byte');
+      const raw = raw0.trimEnd(), body = raw.trimStart();
+      if (!body || body[0] === '#') return;
+      const indent = raw.length - body.length;
+      if (indent % 2) fail('E_SYNTAX', line, 'expected two-space indentation');
+      const d = indent / 2;
+      const kind = body === '-' || body.startsWith('- ') ? 'seq' : 'map';
+      if (rootEmpty) fail('E_SYNTAX', line, 'content after an empty root');
+      if (!root) {
+        if (indent) fail('E_SYNTAX', line, 'root must start at column 1');
+        if (/^(\{\}|\[\])( +#.*)?$/.test(body)) { root = body[0] === '{' ? new Map() : []; rootEmpty = true; return; }
+        root = kind === 'map' ? new Map() : [];
+        stack[0] = { kind, node: root, path: [] };
+      }
+      if (pending) {
+        if (d !== pending.d + 1) fail('E_SYNTAX', line, 'expected an indented child collection');
+        const node = kind === 'map' ? new Map() : [];
+        put(pending.frame, pending.key, node);
+        stack[d] = { kind, node, path: [...pending.frame.path, pending.key] };
+        pending = null;
+      } else if (d >= stack.length) fail('E_SYNTAX', line, 'unexpected indentation');
+      stack.length = d + 1;
+      const frame = stack[d];
+      if (frame.kind !== kind) fail('E_SYNTAX', line, 'mixed collection kinds');
+      let key, rest;
+      if (kind === 'seq') { key = frame.node.length; rest = body.slice(1).trimStart(); }
+      else {
+        const m = /^([^:]*):(?: +(.*))?$/.exec(body);
+        if (!m) fail('E_SYNTAX', line, 'expected key: value');
+        key = m[1]; rest = m[2] || '';
+        checkKey(key, line);
+        if (frame.node.has(key)) fail('E_DUPLICATE', line, `duplicate key ${key}`);
+      }
+      const path = [...frame.path, key];
+      if (!rest || rest[0] === '#') { put(frame, key, undefined); pending = { d, frame, key, line }; return; }
+      if (/^(\{\}|\[\])( +#.*)?$/.test(rest)) { put(frame, key, rest[0] === '{' ? new Map() : []); return; }
+      const t = token(rest, line);
+      put(frame, key, guard(() => leaf(t, line), line, path));
+    });
+    if (pending) fail('E_SYNTAX', pending.line, 'missing child collection');
+    if (!root) fail('E_EMPTY', 1, 'expected a collection');
+    return root;
+  }
+
+  // ---- core generator: walks Map/Array; toLeaf(value) must return a valid token
+  function emit(root, toLeaf) {
+    const isColl = v => v instanceof Map || Array.isArray(v);
+    if (!isColl(root)) throw new TypeError('generate expects a Map or an Array');
+    const size = v => v instanceof Map ? v.size : v.length;
+    if (!size(root)) return root instanceof Map ? '{}\n' : '[]\n';
+    const out = [];
+    (function walk(node, depth, path) {
+      const entries = node instanceof Map ? [...node] : node.map((v, i) => [i, v]);
+      for (const [k, v] of entries) {
+        const p = [...path, k], line = out.length + 1;
+        if (node instanceof Map) checkKey(k, line, showPath(p));
+        const prefix = '  '.repeat(depth) + (node instanceof Map ? `${k}:` : '-');
+        if (isColl(v)) {
+          if (!size(v)) out.push(`${prefix} ${v instanceof Map ? '{}' : '[]'}`);
+          else { out.push(prefix); walk(v, depth + 1, p); }
+          continue;
+        }
+        const t = guard(() => toLeaf(v), line, p);
+        if (!isToken(t)) fail('E_TOKEN', line, `the resolver wrote ${JSON.stringify(t)}, which is not a valid scalar token`, showPath(p));
+        out.push(`${prefix} ${t}`);
+      }
+    })(root, 0, []);
+    return out.join('\n') + '\n';
+  }
+
+  // ---- resolvers (separate opt-in files in the real design)
+  const raw = {
+    fromToken: t => t,
+    toToken: v => typeof v === 'string' ? v : reject('E_VALUE', `the raw resolver writes only tokens (strings), got ${typeof v}`),
+  };
+  const NORWAY = /^(null|true|false|yes|no|on|off|y|n)$/i;
+  const typed = {
+    fromToken(t) {
+      if (t[0] === '"') return t.slice(1, -1).replace(/\\(.)/g, (_, c) =>
+        ({ '"': '"', '\\': '\\', n: '\n', t: '\t' })[c] ?? reject('E_ESCAPE', `escape \\${c} is not allowed; use \\" \\\\ \\n or \\t`));
+      if (t === 'null') return null;
+      if (t === 'true' || t === 'false') return t === 'true';
+      if (t === '-0') reject('E_RANGE', '-0 is read differently by some readers');
+      if (/^(0|-?[1-9][0-9]*)$/.test(t)) {
+        const n = Number(t);
+        return Number.isSafeInteger(n) ? n : reject('E_RANGE', `${t} is beyond ±(2^53-1)`);
+      }
+      if (/^[A-Za-z_/]/.test(t) && !NORWAY.test(t)) return t;
+      reject('E_SPELLING', `plain ${t} is read differently by YAML readers; quote it`);
+    },
+    toToken(v) {
+      if (v === null) return 'null';
+      if (typeof v === 'boolean') return String(v);
+      if (typeof v === 'number') return Number.isSafeInteger(v) ? String(v === 0 ? 0 : v) : reject('E_RANGE', `${v} is not a safe integer (no floats)`);
+      if (typeof v !== 'string') reject('E_VALUE', `cannot write a ${v?.constructor?.name ?? typeof v}`);
+      if (/[^\x20-\x7e\n\t]/.test(v)) reject('E_STRING', 'only printable ASCII, LF and TAB can be written');
+      // Plain only when reading the token back gives the same string.
+      try { if (isToken(v) && typed.fromToken(v) === v) return v; } catch (e) { if (!(e instanceof Reject)) throw e; }
+      return `"${v.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
+    },
+  };
+  const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+  const dates = {
+    fromToken(t) {
+      if (!DAY.test(t)) return typed.fromToken(t);
+      const d = new Date(t + 'T00:00:00Z');
+      return isNaN(d) || d.toISOString().slice(0, 10) !== t ? reject('E_RANGE', `${t} is not a calendar date`) : d;
+    },
+    toToken: v => v instanceof Date ? v.toISOString().slice(0, 10) : typed.toToken(v),
+  };
+  const VERSION = /^[0-9]+(\.[0-9]+)+$/;
+  const versions = {
+    fromToken: t => VERSION.test(t) ? t : typed.fromToken(t),
+    toToken: v => typeof v === 'string' && VERSION.test(v) ? v : typed.toToken(v),
+  };
+
+  // ---- the seam shapes under comparison
+  const seams = {
+    A: { // parse(text) -> tokens; resolve(tree, fromToken); generate(tree, toToken)
+      parse: text => core(text, t => t),
+      resolve(tree, fromToken) {
+        const walk = (v, path) => v instanceof Map ? new Map([...v].map(([k, c]) => [k, walk(c, [...path, k])]))
+          : Array.isArray(v) ? v.map((c, i) => walk(c, [...path, i])) : guard(() => fromToken(v), undefined, path);
+        return walk(tree, []);
+      },
+      generate: (value, toToken) => emit(value, toToken),
+    },
+    'A+': { // same, but leaves carry their line: { token, line }
+      parse: text => core(text, (t, line) => ({ token: t, line })),
+      resolve(tree, fromToken) {
+        const walk = (v, path) => v instanceof Map ? new Map([...v].map(([k, c]) => [k, walk(c, [...path, k])]))
+          : Array.isArray(v) ? v.map((c, i) => walk(c, [...path, i])) : guard(() => fromToken(v.token), v.line, path);
+        return walk(tree, []);
+      },
+      generate: (value, toToken) => emit(value, toToken),
+    },
+    B: { // parse(text, fromToken?) per-token hook; generate(value, toToken)
+      parse: (text, fromToken = t => t) => core(text, t => fromToken(t)),
+      generate: (value, toToken) => emit(value, toToken),
+    },
+    C: { // parse(text, resolver = raw); generate(value, resolver) required
+      parse: (text, resolver = raw) => core(text, t => resolver.fromToken(t)),
+      generate: (value, resolver) => {
+        if (!resolver) throw new TypeError('generate needs a resolver');
+        return emit(value, v => resolver.toToken(v));
+      },
+    },
+  };
+
+  // Runs one seam end to end; returns every stage so the page can show it.
+  function run(seam, resolverName, text) {
+    const r = { raw, typed, dates, versions }[resolverName];
+    const s = seams[seam], res = {};
+    try {
+      if (seam === 'A' || seam === 'A+') {
+        res.tokens = s.parse(text);
+        res.value = s.resolve(res.tokens, r.fromToken);
+      } else res.value = seam === 'B' ? s.parse(text, r.fromToken) : s.parse(text, r);
+    } catch (e) { res.error = e; return res; }
+    res.gen = generate(seam, resolverName, res.value);
+    return res;
+  }
+  function generate(seam, resolverName, value) {
+    const r = { raw, typed, dates, versions }[resolverName];
+    try { return { text: seam === 'C' ? seams.C.generate(value, r) : seams[seam].generate(value, r.toToken) }; }
+    catch (e) { return { error: e }; }
+  }
+  return { run, generate, YamxError, reject };
+})();
+
+// ===================================================================
+// PAGE SHELL (throwaway): renders the module's results.
+// ===================================================================
+const DOCS = {
+  config: { label: 'Config', text:
+`# Every scalar here reads the same in YAML 1.1 and 1.2
+name: YAMX
+active: true
+retries: 3
+optional: null
+count: "123"
+items:
+  - shell
+  - javascript
+tools:
+  -
+    name: shell
+    url: https://example.org/a#fragment # a comment
+empty: {}
+` },
+  norway: { label: 'Norway problem', text:
+`countries:
+  - GB
+  - NO
+answer: yes
+flag: on
+title: Null
+` },
+  versions: { label: 'Versions', text:
+`name: yamx
+version: 1.2
+python: 3.10
+` },
+  dates: { label: 'Dates', text:
+`name: yamx
+released: 2026-11-20
+deadline: 2026-02-30
+` },
+  escapes: { label: 'Escapes', text:
+`path: "C:\\\\tools"
+note: "line one\\nline two"
+slash: "a\\/b"
+odd: "\\q"
+` },
+  numbers: { label: 'Numbers', text:
+`ok: 9007199254740991
+big: 9007199254740993
+zero: -0
+hex: 0x1F
+ratio: 0.5
+home: $HOME
+` },
+  broken: { label: 'Core errors', text:
+`name: 'single quotes are gone'
+` },
+};
+const SEAMS = {
+  A: { label: 'A · parse, then resolve' },
+  'A+': { label: 'A+ · positioned tokens' },
+  B: { label: 'B · per-token hook' },
+  C: { label: 'C · resolver object' },
+};
+const RESOLVERS = { raw: 'Raw', typed: 'Typed', dates: 'Dates (user-written)', versions: 'Versions as strings (user-written)' };
+const GENS = {
+  no: { label: '"no" as a string', resolver: 'typed', value: () => new Map([['answer', 'no']]), show: "new Map([['answer', 'no']])" },
+  tab: { label: 'tab and LF', resolver: 'typed', value: () => new Map([['note', 'a\tb\nc']]), show: "new Map([['note', 'a\\tb\\nc']])" },
+  cr: { label: 'CR in a string', resolver: 'typed', value: () => new Map([['note', 'a\r']]), show: "new Map([['note', 'a\\r']])" },
+  float: { label: 'a float', resolver: 'typed', value: () => new Map([['ratio', 0.5]]), show: "new Map([['ratio', 0.5]])" },
+  date: { label: 'a Date', resolver: 'dates', value: () => new Map([['released', new Date('2026-11-20')]]), show: "new Map([['released', new Date('2026-11-20')]])" },
+  rawbad: { label: 'raw "a: b"', resolver: 'raw', value: () => new Map([['title', 'a: b']]), show: "new Map([['title', 'a: b']])" },
+  rawnum: { label: 'raw number', resolver: 'raw', value: () => new Map([['retries', 3]]), show: "new Map([['retries', 3]])" },
+};
+const SCENARIOS = [
+  { title: 'Happy path', text: 'A document that every YAML reader agrees on. Compare what you get under the raw resolver (all strings, quotes kept) with the typed one, then see that all four seams agree on the value.',
+    steps: [['Load the config, raw resolver, shape C', { doc: 'config', seam: 'C', resolver: 'raw' }], ['Switch to the typed resolver', { resolver: 'typed' }], ['Same thing through shape A', { seam: 'A' }]] },
+  { title: 'Where did the error happen?', text: 'The typed resolver rejects NO, yes, on and Null. Watch the error. In B and C it names a line. In A it names only a path. A+ gets the line back, but now every leaf is an object.',
+    steps: [['Norway problem, typed, shape C', { doc: 'norway', seam: 'C', resolver: 'typed' }], ['Shape B (same core, a function hook)', { seam: 'B' }], ['Shape A: the line is gone', { seam: 'A' }], ['Shape A+: line back, leaves are objects', { seam: 'A+' }], ['Raw resolver: nothing is wrong yet', { resolver: 'raw' }]] },
+  { title: 'Your own resolver', text: 'Versions and dates are rejected by typed (no floats; a plain token must start with a letter, _ or /). A user resolver of a few lines accepts them and hands everything else to typed. See its code below the document.',
+    steps: [['Typed rejects version: 1.2', { doc: 'versions', seam: 'C', resolver: 'typed' }], ['Versions as strings: 3.10 stays "3.10"', { resolver: 'versions' }], ['Typed rejects released: 2026-11-20', { doc: 'dates', resolver: 'typed' }], ['Dates resolver: February 30 is caught on its line', { resolver: 'dates' }], ['Fix the deadline to 2026-02-28', { fix: true }]] },
+  { title: 'Escapes and numbers', text: 'The core accepts any escape inside double quotes. Only the typed resolver judges it. The same goes for -0, 0x1F, 0.5 and $HOME.',
+    steps: [['Escapes, raw (all accepted, nothing decoded)', { doc: 'escapes', seam: 'C', resolver: 'raw' }], ['Escapes, typed', { resolver: 'typed' }], ['Numbers, typed', { doc: 'numbers' }], ['Numbers, raw', { resolver: 'raw' }]] },
+  { title: 'Generate must be honest', text: 'Generating needs a resolver, and the core checks every token the resolver writes. Typed quotes strings that would read back differently and rejects what it cannot represent.',
+    steps: [['Typed writes "no"', { gen: 'no' }], ['Typed escapes TAB and LF', { gen: 'tab' }], ['Typed refuses CR', { gen: 'cr' }], ['Typed refuses a float', { gen: 'float' }], ['Raw cannot write a: b', { gen: 'rawbad' }], ['Dates resolver writes a Date plain', { gen: 'date' }]] },
+];
+
+const state = { doc: 'config', seam: 'C', resolver: 'raw', gen: null, text: DOCS.config.text, scenario: 0, step: 0 };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+function leafHtml(v) {
+  if (v === null) return '<span class="t-null">null</span>';
+  if (typeof v === 'boolean') return `<span class="t-bool">${v}</span>`;
+  if (typeof v === 'number') return `<span class="t-num">${v}</span>`;
+  if (typeof v === 'string') return `<span class="t-str">${esc(JSON.stringify(v))}</span>`;
+  if (v instanceof Date) return `<span class="t-other">Date(${v.toISOString().slice(0, 10)})</span>`;
+  if (v && 'token' in v) return `<span class="t-pos">{ token: </span>${esc(JSON.stringify(v.token))}<span class="t-pos">, line: ${v.line} }</span>`;
+  return esc(String(v));
+}
+function treeHtml(v) {
+  const rows = [];
+  (function walk(node, depth) {
+    const pad = '  '.repeat(depth);
+    const entries = node instanceof Map ? [...node] : node.map((c, i) => [i, c]);
+    for (const [k, c] of entries) {
+      const label = node instanceof Map ? `<span class="k">${esc(k)}:</span>` : `<span class="k">[${k}]</span>`;
+      if (c instanceof Map || Array.isArray(c)) {
+        rows.push(`${pad}${label} <span class="k">${c instanceof Map ? 'Map' : 'Array'}(${c instanceof Map ? c.size : c.length})</span>`);
+        walk(c, depth + 1);
+      } else rows.push(`${pad}${label} ${leafHtml(c)}`);
+    }
+  })(v, 0);
+  return `<div class="tree">${(rows.length ? rows : [`<span class="k">${v instanceof Map ? 'Map(0)' : 'Array(0)'}</span>`]).map(r => `<div>${r}</div>`).join('')}</div>`;
+}
+function errHtml(e) {
+  if (!(e instanceof Yamx.YamxError)) return `<div class="err"><b>${esc(e.name)}</b><span>${esc(e.message)}</span></div>`;
+  return `<div class="err"><b>${esc(e.code)}</b><span>line: <strong>${e.line ?? 'unknown'}</strong>${e.path ? ` · path: <code>${esc(e.path)}</code>` : ''}</span><span>${esc(e.detail)}</span></div>`;
+}
+
+const IMPORT = { raw: 'raw', typed: 'typed', dates: 'dates', versions: 'versions' };
+function code(seam, r) {
+  const file = r === 'raw' || r === 'typed' ? `./${r}.mjs` : `./my-${r}.mjs`;
+  if (seam === 'A') return `import { parse, resolve, generate } from './yamx.mjs';
+import { fromToken, toToken } from '${file}';
+
+const tokens = parse(text);              // Map of plain token strings
+const value  = resolve(tokens, fromToken);
+const back   = generate(value, toToken);  // toToken is required`;
+  if (seam === 'A+') return `import { parse, resolve, generate } from './yamx.mjs';
+import { fromToken, toToken } from '${file}';
+
+const tokens = parse(text, { positions: true }); // leaves: { token, line }
+const value  = resolve(tokens, fromToken);       // errors know the line
+const back   = generate(value, toToken);
+// a hand-written walk over \`tokens\` must unwrap leaf.token`;
+  if (seam === 'B') return `import { parse, generate } from './yamx.mjs';
+import { fromToken, toToken } from '${file}';
+
+const value = parse(text, fromToken);   // called per token; the core adds the line
+const back  = generate(value, toToken); // required
+// parse(text) alone gives the untyped view`;
+  return `import { parse, generate } from './yamx.mjs';
+import ${IMPORT[r]} from '${file}';            // { fromToken, toToken }
+
+const value = parse(text, ${IMPORT[r]});    // the core adds the line to errors
+const back  = generate(value, ${IMPORT[r]}); // required
+// parse(text) alone gives the untyped view (raw)`;
+}
+function rcode(seam, r) {
+  const obj = seam === 'C';
+  if (r === 'raw') return obj ? `export default {
+  fromToken: t => t,
+  toToken: v => typeof v === 'string' ? v
+    : reject('E_VALUE', 'raw writes only tokens'),
+}; // the core still checks each written token` : `export const fromToken = t => t;
+export const toToken = v => typeof v === 'string' ? v
+  : reject('E_VALUE', 'raw writes only tokens');`;
+  if (r === 'typed') return `// ships with yamx (rules from #18); about 30 lines.
+// It throws reject('E_SPELLING' | 'E_ESCAPE' | 'E_RANGE', message)
+// and never sees lines or paths.`;
+  if (r === 'dates') return obj ? `import { reject } from './yamx.mjs';
+import typed from './typed.mjs';
+const day = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+export default {
+  fromToken(t) {
+    if (!day.test(t)) return typed.fromToken(t);
+    const d = new Date(t + 'T00:00:00Z');
+    return !isNaN(d) && d.toISOString().slice(0, 10) === t ? d
+      : reject('E_RANGE', \`\${t} is not a calendar date\`);
+  },
+  toToken: v => v instanceof Date
+    ? v.toISOString().slice(0, 10) : typed.toToken(v),
+};` : `import { reject } from './yamx.mjs';
+import * as typed from './typed.mjs';
+const day = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+export function fromToken(t) {
+  if (!day.test(t)) return typed.fromToken(t);
+  const d = new Date(t + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === t ? d
+    : reject('E_RANGE', \`\${t} is not a calendar date\`);
+}
+export const toToken = v => v instanceof Date
+  ? v.toISOString().slice(0, 10) : typed.toToken(v);`;
+  return obj ? `import typed from './typed.mjs';
+const version = /^[0-9]+(\\.[0-9]+)+$/;
+
+export default {
+  fromToken: t => version.test(t) ? t : typed.fromToken(t),
+  toToken: v => typeof v === 'string' && version.test(v)
+    ? v : typed.toToken(v),
+};
+// Note: other YAML readers see 1.2 as a float.` : `import * as typed from './typed.mjs';
+const version = /^[0-9]+(\\.[0-9]+)+$/;
+
+export const fromToken = t => version.test(t) ? t : typed.fromToken(t);
+export const toToken = v => typeof v === 'string' && version.test(v)
+  ? v : typed.toToken(v);
+// Note: other YAML readers see 1.2 as a float.`;
+}
+
+function buttons(el, items, key) {
+  el.innerHTML = '';
+  for (const [id, label] of Object.entries(items)) {
+    const b = document.createElement('button');
+    b.textContent = typeof label === 'string' ? label : label.label;
+    b.setAttribute('aria-pressed', String(state[key] === id));
+    b.onclick = () => { apply({ [key]: id }); state.step = -1; renderScenario(); };
+    el.append(b);
+  }
+}
+// Any change that is not a generate preset returns to parsing the document.
+function apply(change) {
+  if (change.doc) state.text = DOCS[change.doc].text;
+  if (change.fix) state.text = state.text.replace('2026-02-30', '2026-02-28');
+  const { fix, ...rest } = change;
+  Object.assign(state, 'gen' in rest ? rest : { ...rest, gen: null });
+  render();
+}
+function render() {
+  buttons($('docs'), DOCS, 'doc');
+  buttons($('seams'), SEAMS, 'seam');
+  buttons($('resolvers'), RESOLVERS, 'resolver');
+  buttons($('gens'), GENS, 'gen');
+  if ($('src').value !== state.text) $('src').value = state.text;
+
+  if (state.gen) {
+    const g = GENS[state.gen];
+    state.resolver = g.resolver;
+    buttons($('resolvers'), RESOLVERS, 'resolver');
+    $('code').textContent = state.seam === 'C'
+      ? `generate(${g.show}, ${g.resolver})` : `generate(${g.show}, ${g.resolver}.toToken)`;
+    $('rcode').textContent = rcode(state.seam, g.resolver);
+    $('out-title').textContent = 'Value being generated';
+    $('out').innerHTML = treeHtml(g.value());
+    const r = Yamx.generate(state.seam, g.resolver, g.value());
+    $('gen').innerHTML = r.error ? errHtml(r.error) : `<pre>${esc(r.text)}</pre>`;
+  } else {
+    $('code').textContent = code(state.seam, state.resolver);
+    $('rcode').textContent = rcode(state.seam, state.resolver);
+    $('out-title').textContent = 'What you get';
+    const r = Yamx.run(state.seam, state.resolver, state.text);
+    let html = '';
+    if (r.tokens) html += `<p class="note">After <code>parse</code> (the untyped view):</p>${treeHtml(r.tokens)}<p class="note">After <code>resolve</code>:</p>`;
+    html += r.error ? errHtml(r.error) : treeHtml(r.value);
+    $('out').innerHTML = html;
+    $('gen').innerHTML = !r.gen ? '<p class="note">Nothing to generate: parsing failed.</p>'
+      : r.gen.error ? errHtml(r.gen.error)
+      : `<pre>${esc(r.gen.text)}</pre>${r.gen.text === state.text ? '' : '<p class="okline">Differs from the source: comments and blank lines are not kept, and the resolver chooses each spelling.</p>'}`;
+  }
+  renderScenario();
+}
+function renderScenario() {
+  const sc = SCENARIOS[state.scenario];
+  $('tabs').innerHTML = '';
+  SCENARIOS.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.textContent = s.title;
+    b.setAttribute('aria-pressed', String(i === state.scenario));
+    b.onclick = () => { state.scenario = i; state.step = 0; renderScenario(); };
+    $('tabs').append(b);
+  });
+  $('scenario-text').textContent = sc.text;
+  $('steps').innerHTML = '';
+  sc.steps.forEach(([label, change], i) => {
+    const b = document.createElement('button');
+    b.textContent = `${i + 1}. ${label}`;
+    if (i < state.step) b.className = 'done';
+    if (i === state.step) b.className = 'next';
+    // The first step of every walkthrough starts from a known state.
+    b.onclick = () => {
+      state.step = i + 1;
+      apply(i === 0 ? { doc: 'config', seam: 'C', resolver: 'raw', ...change } : change);
+    };
+    $('steps').append(b);
+  });
+}
+$('src').addEventListener('input', e => { state.text = e.target.value; state.gen = null; render(); });
+render();
+</script>
