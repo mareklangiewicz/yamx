@@ -53,5 +53,5 @@ _Avoid_: schema, type system
 The resolver whose values are the scalar tokens themselves.
 
 **Typed resolver**:
-The resolver that accepts only spellings whose meaning agrees under YAML 1.2's
-JSON and Core schemas, and rejects every other spelling.
+The resolver that accepts only spellings that common YAML 1.1 and 1.2 readers
+all read the same way, and rejects every other spelling.
