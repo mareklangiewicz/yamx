@@ -1,12 +1,20 @@
 // JS API contract of the next core (#24), its typed resolver (#25) and JSON
 // export (#26): the untyped view, the per-scalar hook seam, generate checks,
 // native typed values, YAML 1.1 and 1.2 readers, and JSON.stringify.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as yamlParse } from 'yaml';
 import { parse, validate, generate, raw, reject, isScalar, isKey, YamxError } from '../../src/next/yamx.mjs';
 import * as typed from '../../src/next/yamx-typed.mjs';
 import { toJSON } from '../../src/next/yamx-json.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = new URL('../../', import.meta.url);
+const scratch = mkdtempSync(join(tmpdir(), 'yamx-next-api-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const fails = (run, code, line, path) => assert.throws(run, error => error instanceof YamxError
   && error.code === code && error.line === line && (path === undefined || error.path === path)
@@ -309,5 +317,45 @@ test('seeded typed trees export exactly as JSON.stringify writes them', () => {
   for (let round = 0; round < 300; round++) {
     const value = tree(0);
     assert.equal(toJSON(value), `${JSON.stringify(plain(value), null, 2)}\n`);
+  }
+});
+
+// The same independent check for the shell and Lua add-ons, fed the records
+// that the typed parse would give: fewer trees, since each spawns a process.
+const typedRecords = root => {
+  const out = [];
+  (function visit(value, depth, key) {
+    const kind = value instanceof Map ? 'map' : Array.isArray(value) ? 'seq' : value === null ? 'null'
+      : { string: 'str', number: 'int', boolean: 'bool' }[typeof value];
+    out.push(`${depth}|${kind}|${key}|${kind === 'map' || kind === 'seq' || kind === 'null' ? '' : String(value)}\n`);
+    if (kind === 'map') for (const [k, child] of value) visit(child, depth + 1, k);
+    if (kind === 'seq') for (const child of value) visit(child, depth + 1, '');
+  })(root, 0, '');
+  return out.join('');
+};
+test('seeded typed records export from shell and Lua exactly as JSON.stringify writes them', () => {
+  const next = random(126);
+  const pick = list => list[Math.floor(next() * list.length)];
+  const leaf = () => pick([null, true, false, 0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x|y', '{}']);
+  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1']);
+  const tree = depth => {
+    if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
+    if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
+    const map = new Map();
+    for (let i = Math.floor(next() * 4); i > 0; i--) map.set(key(), tree(depth + 1));
+    return map;
+  };
+  const library = '. ./src/next/yamx.sh && . ./src/next/yamx-json.sh && yamx_json -';
+  const lua = process.env.YAMX_LUA || 'lua5.1';
+  for (let round = 0; round < 30; round++) {
+    const value = tree(0);
+    const records = typedRecords(value);
+    const expected = `${JSON.stringify(plain(value), null, 2)}\n`;
+    const shell = spawnSync('dash', ['-c', library], { cwd: root, input: records, encoding: 'latin1' });
+    assert.equal(shell.stdout, expected, `${records}${shell.stderr}`);
+    const recordFile = join(scratch, 'records');
+    writeFileSync(recordFile, records);
+    const fromLua = spawnSync(lua, ['spec/next/driver.lua', 'json', recordFile], { cwd: root, encoding: 'latin1' });
+    assert.equal(fromLua.stdout, expected, `${records}${fromLua.stderr}`);
   }
 });

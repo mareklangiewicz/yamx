@@ -28,11 +28,18 @@ yamx_json() (
     esac
     shift 2
   done
-  if [ "$#" -ne 1 ]; then
+  usage() {
     printf 'usage: yamx_json [--sep C] FILE|-\n' >&2
+    [ -z "$1" ] || printf '%s\n' "$1" >&2
+    exit 2
+  }
+  [ "$#" -eq 1 ] || usage ''
+  yamx__sep "$sep" || usage 'unsupported separator'
+  file=$1
+  if [ "$file" != - ] && { [ ! -f "$file" ] || [ ! -r "$file" ]; }; then
+    printf 'E_IO: expected a readable regular file or -\n' >&2
     exit 2
   fi
-  file=$1
   umask 077
   workspace=$(yamx__workspace) || { printf 'E_IO: cannot create temporary directory\n' >&2; exit 2; }
   finish() {
@@ -80,7 +87,7 @@ function to_scalar(kind, value,    digits) {
   } else if (kind == "null") {
     if (value != "") return json__reject("E_VALUE", "a null record has an empty value")
   } else return json__reject("E_VALUE", "exported records are str, int, bool, null or scalar")
-  return "x"
+  return "x" # any valid scalar: the YAML text is discarded
 }
 EOF
 }
@@ -105,7 +112,7 @@ function flush(nextdepth, last,    container, children, value, line, d) {
   if (kind == "map") value = children ? "{" : "{}"
   else if (kind == "seq") value = children ? "[" : "[]"
   else if (kind == "null") value = "null"
-  else if (kind == "int" || kind == "bool") value = value_field == "-0" ? "0" : value_field
+  else if (kind == "int" || kind == "bool") value = value_field
   else value = quote(value_field)
   line = indent(depth) (key != "" ? quote(key) ": " : "") value
   if (children) {

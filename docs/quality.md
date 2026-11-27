@@ -221,7 +221,7 @@ and invalid bytes near EOF across all operations and required shells plus JS.
 Both M and B have separate workload drivers, and `scripts/benchmark-next.mjs`
 covers the next core in `src/next/` (#24), with its `typed-*` shapes run
 through the typed resolver (#25) and JSON export of the flat and nested
-trees (#26). Full runs record three samples
+trees, long keys and escape runs (#26). Full runs record three samples
 and report the median as JSONL. A workload gets
 15 seconds and each profile's measurement driver gets four minutes. CI preserves the
 measurements as an artifact. These generous hang guards are gates; relative

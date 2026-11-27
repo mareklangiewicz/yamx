@@ -50,12 +50,7 @@ yamx__main() (
   [ "$#" -eq 1 ] || usage ''
   file=$1
   case $profile in M|B) ;; *) usage "unknown profile: $profile" ;; esac
-  # The separator can never occur in a depth, kind or key: TAB, or one
-  # printable character other than a space, letter, digit or _ $ . / -.
-  YAMX_SEP=$sep awk 'BEGIN {
-    s = ENVIRON["YAMX_SEP"]
-    exit !(s == "\t" || (length(s) == 1 && s ~ /[!-~]/ && s !~ "[A-Za-z0-9_$./-]"))
-  }' || usage 'unsupported separator'
+  yamx__sep "$sep" || usage 'unsupported separator'
   if [ "$operation" = generate ] && [ -z "$resolver" ]; then
     usage 'generate requires --resolver'
   fi
@@ -171,6 +166,16 @@ yamx__main() (
   fi
   finish 0
 )
+
+# Whether $1 can separate records: it can never occur in a depth, kind or key.
+# That is TAB, or one printable character other than a space, letter, digit
+# or _ $ . / -. Shared with yamx-json.sh.
+yamx__sep() {
+  YAMX_SEP=$1 awk 'BEGIN {
+    s = ENVIRON["YAMX_SEP"]
+    exit !(s == "\t" || (length(s) == 1 && s ~ /[!-~]/ && s !~ "[A-Za-z0-9_$./-]"))
+  }'
+}
 
 # Create a private directory and print its path; mkdir is the atomic
 # ownership check. Callers set umask 077 first. Shared with yamx-json.sh.

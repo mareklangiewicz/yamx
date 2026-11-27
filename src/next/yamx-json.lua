@@ -9,7 +9,7 @@ local typed = require('yamx-typed')
 local M = {}
 
 -- Strings and keys are printable ASCII, so only " and \ need escaping.
-local function string_of(text) return '"' .. text:gsub('[\\"]', '\\%0') .. '"' end
+local function quote(text) return '"' .. text:gsub('[\\"]', '\\%0') .. '"' end
 
 local function write(value, indent, out)
   local kind = yamx.kind(value)
@@ -20,14 +20,14 @@ local function write(value, indent, out)
     for i, item in ipairs(value) do
       out[#out + 1] = inner
       if kind == 'map' then
-        out[#out + 1] = string_of(item[1]) .. ': '
+        out[#out + 1] = quote(item[1]) .. ': '
         item = item[2]
       end
       write(item, inner, out)
       out[#out + 1] = i < #value and ',\n' or '\n'
     end
     out[#out + 1] = indent .. (kind == 'map' and '}' or ']')
-  elseif type(value) == 'string' then out[#out + 1] = string_of(value)
+  elseif type(value) == 'string' then out[#out + 1] = quote(value)
   elseif value == typed.null then out[#out + 1] = 'null'
   elseif type(value) == 'number' then out[#out + 1] = string.format('%d', value) -- -0 is written 0
   else out[#out + 1] = tostring(value) end

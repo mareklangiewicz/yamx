@@ -136,6 +136,41 @@ Describe 'Next JSON export add-on (#26)'
       The stderr should eq 'E_IO: source yamx.sh before yamx-json.sh'
     End
 
+    Context 'usage and I/O errors exit 2 with no output'
+      Parameters
+        '--sep a' 'unsupported separator'
+        '--sep ||' 'unsupported separator'
+        'extra' 'usage: yamx_json'
+      End
+      It "for <$1>"
+        Data '0|map||'
+        When call json $1
+        The status should eq 2
+        The output should be blank
+        The stderr should include "$2"
+      End
+    End
+
+    It 'reports a missing file as an I/O error'
+      When call "${YAMX_SHELL:-sh}" -c '. ./src/next/yamx.sh && . ./src/next/yamx-json.sh && yamx_json "$1"' \
+        sh "$SHELLSPEC_TMPBASE/missing"
+      The status should eq 2
+      The output should be blank
+      The stderr should eq 'E_IO: expected a readable regular file or -'
+    End
+
+    It 'exports long keys and values'
+      # 2 + quoted key (4001 + 2) + 2 + quoted, escaped value (8000 + 2).
+      long() {
+        key=k$(printf '%4000s' '' | tr ' ' 'x')
+        value=$(printf '%4000s' '' | tr ' ' '"')
+        printf '0|map||\n1|str|%s|%s\n' "$key" "$value" | json | awk '{ print length($0) }'
+      }
+      When call long
+      The status should be success
+      The output should eq "$(printf '%s\n' 1 12009 1)"
+    End
+
     It 'reads standard input and any separator, keeping it inside the value'
       Data printf '0;map;;\n1;scalar;a;x;y\n'
       When call json --sep ';'

@@ -1,7 +1,7 @@
 // Scaling workloads for the next core (#24), its typed resolver (#25) and JSON
 // export (#26): many records, long keys and values, escape and space runs, and
 // late failures, for validate, parse and generate in every target, plus json
-// over the flat and nested trees. The shell library is sourced; JS and Lua run
+// over the flat and nested trees, long keys and escape runs. The shell library is sourced; JS and Lua run
 // through the spec drivers. Each workload is a 15 s hang guard; timing alone
 // is not a complexity proof (docs/quality.md).
 import { spawnSync } from 'node:child_process';
@@ -81,7 +81,7 @@ try {
     for (const size of sizes) {
       const { yaml, records } = workload(profile, shape, size);
       for (const operation of ['validate', 'parse', 'generate', 'json']) {
-        if (operation === 'json' && !['nested', 'many'].includes(shape)) continue;
+        if (operation === 'json' && !['nested', 'many', 'long-key', 'escapes'].includes(shape)) continue;
         // A JS Map cannot hold the duplicate, so the driver has nothing to reject.
         if (target.name === 'node' && shape === 'late-duplicate' && operation === 'generate') continue;
         if (!measured(target, shape, operation)) continue;

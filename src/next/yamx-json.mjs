@@ -7,14 +7,14 @@ import { generate } from './yamx.mjs';
 import { toScalar } from './yamx-typed.mjs';
 
 // Strings and keys are printable ASCII, so only " and \ need escaping.
-const string = text => `"${text.replace(/[\\"]/g, '\\$&')}"`;
+const quote = text => `"${text.replace(/[\\"]/g, '\\$&')}"`;
 function write(value, indent) {
   const inner = `${indent}  `;
   if (value instanceof Map) return value.size ? `{\n${[...value].map(([key, child]) =>
-    `${inner}${string(key)}: ${write(child, inner)}`).join(',\n')}\n${indent}}` : '{}';
+    `${inner}${quote(key)}: ${write(child, inner)}`).join(',\n')}\n${indent}}` : '{}';
   if (Array.isArray(value)) return value.length
     ? `[\n${value.map(child => `${inner}${write(child, inner)}`).join(',\n')}\n${indent}]` : '[]';
-  return typeof value === 'string' ? string(value) : String(value); // -0 is written 0
+  return typeof value === 'string' ? quote(value) : String(value); // -0 is written 0
 }
 
 // The core's generate checks do the validation: structure, keys, depth,
