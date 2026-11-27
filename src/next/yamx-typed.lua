@@ -40,7 +40,7 @@ function M.from_scalar(scalar)
   if word ~= nil then return word end
   -- Explicit ranges throughout: %a and %d follow the C library locale.
   if scalar == '0' or scalar:find('^%-?[1-9][0-9]*$') then
-    if not safe(scalar:gsub('^%-', '')) then return nil, 'E_RANGE', 'integers are limited to +-(2^53-1)' end
+    if not safe((scalar:gsub('^%-', ''))) then return nil, 'E_RANGE', 'integers are limited to +-(2^53-1)' end
     return tonumber(scalar)
   end
   if scalar == '-0' then return nil, 'E_RANGE', '-0 is not an integer in every reader' end

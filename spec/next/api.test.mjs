@@ -222,7 +222,7 @@ test('seeded typed trees round-trip, and YAML 1.1 and 1.2 readers read the same 
     if (roll < 0.4) return pick([0, 1, -1, limit, -limit, Math.floor((next() - 0.5) * 2e6)]);
     let text = '';
     for (let i = Math.floor(next() * 7); i > 0; i--)
-      text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3']);
+      text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3', '|', ',', '[', '{', "'", '!', '&', '*']);
     return text;
   };
   const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z']);
@@ -253,4 +253,18 @@ test('YAML 1.1 and 1.2 readers read every accepted typed spelling the same way',
   assert.deepEqual(parse(text, typed.fromScalar), expected);
   assert.deepEqual(yaml12(text), bigints(expected));
   assert.deepEqual(yaml11(text), bigints(expected));
+});
+
+test('the readers agree on the typed spec documents, including M', () => {
+  const documents = [
+    'word: "true"\nnumber: "123"\nnorway: "NO"\nhome: "$HOME"\nempty: ""\nquote: "say \\"hi\\""\n' +
+      'path: "C:\\\\tools\\\\"\npipe: "a|b # not a comment"\n',
+    'odd: a,b[c]{d}\'e!f|g\ntime: x12:30\nurl: https://example.org/a#frag # c\n',
+    'name: "yamx"\nempty: ""\n',
+  ];
+  for (const text of documents) {
+    const value = bigints(parse(text, typed.fromScalar, text.startsWith('name') ? 'M' : 'B'));
+    assert.deepEqual(yaml12(text), value, text);
+    assert.deepEqual(yaml11(text), value, text);
+  }
 });
