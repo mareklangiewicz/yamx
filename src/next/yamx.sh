@@ -65,13 +65,13 @@ yamx__main() (
   case $resolver in
     ''|raw) ;;
     *)
-      [ -f "$resolver" ] && [ -r "$resolver" ] || io_error 'expected a readable resolver file'
+      if [ ! -f "$resolver" ] || [ ! -r "$resolver" ]; then io_error 'expected a readable resolver file'; fi
       # awk reads "-f -" as standard input; anchor relative paths.
       case $resolver in /*) ;; *) resolver=./$resolver ;; esac
       ;;
   esac
   if [ "$file" != - ]; then
-    [ -f "$file" ] && [ -r "$file" ] || io_error 'expected a readable regular file or -'
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then io_error 'expected a readable regular file or -'; fi
   fi
 
   # mkdir is the atomic ownership check; umask protects every intermediate file.

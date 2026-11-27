@@ -54,10 +54,15 @@ function workload(profile, shape, size) {
   return { yaml, records };
 }
 
+// One shape per distinct cost; the deep job's driver budget is four minutes.
 const shapes = {
-  B: ['nested', 'long-key', 'long-plain', 'escapes', 'spaces', 'comment', 'late-duplicate', 'late-invalid'],
-  M: ['many', 'long-value', 'late-duplicate', 'late-invalid'],
+  B: ['nested', 'long-key', 'escapes', 'spaces', 'comment', 'late-invalid'],
+  M: ['many', 'late-duplicate'],
 };
+// The comment shape guards the awk trim (1 MiB at full size), so it runs only
+// where that code lives: the shell library's validate.
+const measured = (target, shape, operation) => shape !== 'comment'
+  || (operation === 'validate' && !['node', 'lua5.1', 'luajit', 'lua5.4'].includes(target.name));
 const started = performance.now();
 let count = 0;
 try {
@@ -67,6 +72,7 @@ try {
       for (const operation of ['validate', 'parse', 'generate']) {
         // A JS Map cannot hold the duplicate, so the driver has nothing to reject.
         if (target.name === 'node' && shape === 'late-duplicate' && operation === 'generate') continue;
+        if (!measured(target, shape, operation)) continue;
         const text = operation === 'generate' ? records : yaml;
         writeFileSync(input, text);
         const samples = [];
