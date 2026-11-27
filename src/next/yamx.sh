@@ -54,7 +54,7 @@ yamx__main() (
   # printable character other than a space, letter, digit or _ $ . / -.
   YAMX_SEP=$sep awk 'BEGIN {
     s = ENVIRON["YAMX_SEP"]
-    exit !(s == "\t" || (length(s) == 1 && s ~ /[!-~]/ && s !~ /[A-Za-z0-9_$.\/-]/))
+    exit !(s == "\t" || (length(s) == 1 && s ~ /[!-~]/ && s !~ "[A-Za-z0-9_$./-]"))
   }' || usage 'unsupported separator'
   if [ "$operation" = generate ] && [ -z "$resolver" ]; then
     usage 'generate requires --resolver'
@@ -218,8 +218,10 @@ function _ltrim(text) {
   sub(/^ +/, "", text)
   return text
 }
+# String regexes spell / without a backslash: BusyBox awk reads \/ inside
+# brackets as both a backslash and a slash.
 function _validkey(key) {
-  return key ~ /^[A-Za-z_$\/][A-Za-z0-9_$.\/-]*$/ && !(tolower(key) in _excluded)
+  return key ~ "^[A-Za-z_$/][A-Za-z0-9_$./-]*$" && !(tolower(key) in _excluded)
 }
 # Index just past the closing quote, or 0. A backslash consumes the next
 # character; the group can never consume an unescaped quote, so the match is

@@ -150,6 +150,8 @@ Describe 'Next core parser and raw resolver (#24)'
         'a b: x'
         'a#b: x'
         ': x'
+        '\a: x'
+        'a\b: x'
       End
       It "rejects the key in <$1>"
         Data "$1"
