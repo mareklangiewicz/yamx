@@ -1,0 +1,261 @@
+// Core parser of YAM(M) and YAM(B) with the built-in raw resolver (#24).
+// The core finds where each scalar starts and ends and never gives it meaning:
+// parse(text) returns the untyped view, whose scalars are exact source text.
+// A resolver is a per-scalar hook (#16): parse(text, fromScalar) and
+// generate(value, toScalar). The profile argument comes last; B is the default.
+
+export class YamxError extends Error {
+  constructor(code, line, message, path) {
+    super(`${code} line ${line}: ${message}${path ? ` (at ${path})` : ''}`);
+    this.code = code;
+    this.line = line;
+    this.path = path;
+  }
+}
+
+// A resolver never knows lines or paths; the core adds them to its rejection.
+class Rejection extends Error {
+  constructor(code, message) {
+    super(`${code}: ${message}`);
+    this.code = code;
+    this.detail = message;
+  }
+}
+export function reject(code, message) { throw new Rejection(code, message); }
+
+export const raw = Object.freeze({
+  fromScalar: scalar => scalar,
+  toScalar: value => typeof value === 'string' ? value
+    : reject('E_VALUE', 'the raw resolver writes only strings'),
+});
+
+const fail = (code, line, message, path) => { throw new YamxError(code, line, message, path); };
+const maxDepth = 32;
+const keyPattern = /^[A-Za-z_$/][A-Za-z0-9_$./-]*$/;
+// 1.1 readers turn these into booleans or null in any case form.
+const excludedKeys = new Set(['null', 'true', 'false', 'yes', 'no', 'on', 'off', 'y', 'n']);
+const indicators = new Set('?:,[]{}#&*!|>\'"%@`');
+
+export function isKey(key) {
+  return typeof key === 'string' && keyPattern.test(key) && !excludedKeys.has(key.toLowerCase());
+}
+function checkProfile(profile) {
+  if (profile !== 'B' && profile !== 'M') throw new TypeError('unknown profile');
+}
+const showPath = path => path.reduce((text, key) =>
+  typeof key === 'number' ? `${text}[${key}]` : text ? `${text}.${key}` : key, '');
+
+// Index just past the closing quote, or -1. A backslash consumes the next
+// character; which escape it forms is a resolver's business.
+function quotedEnd(text) {
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '"') return i + 1;
+  }
+  return -1;
+}
+function isPlain(text) {
+  const first = text[0];
+  return !indicators.has(first) && first !== ' ' && !(first === '-' && (text.length === 1 || text[1] === ' '))
+    && !text.includes(': ') && !text.includes(' #') && !text.endsWith(':') && !text.endsWith(' ');
+}
+
+// The one scalar check (#16, #19): generate applies it to every written
+// scalar, and resolvers use it to choose between plain and double-quoted.
+export function isScalar(text, profile = 'B') {
+  checkProfile(profile);
+  if (typeof text !== 'string' || !text || /[^\x20-\x7e]/.test(text)) return false;
+  if (profile === 'M') return /^"[^"\\]*"$/.test(text);
+  return text[0] === '"' ? quotedEnd(text) === text.length : isPlain(text);
+}
+
+function checkText(text) {
+  if (typeof text !== 'string') throw new TypeError('expected a string');
+  if (!text) fail('E_EMPTY', 1, 'expected a collection');
+  let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 10) line++;
+    else if (code < 32 || code > 126) fail('E_CHARACTER', line, 'unsupported byte');
+  }
+  if (!text.endsWith('\n')) fail('E_NEWLINE', line, 'expected a final LF');
+}
+
+// The value text starts with a non-space character and has no trailing space.
+function lexScalar(value, line) {
+  if (value[0] === '"') {
+    const end = quotedEnd(value);
+    if (end < 0) fail('E_SYNTAX', line, 'missing closing double quote');
+    if (end < value.length && !/^ +#/.test(value.slice(end)))
+      fail('E_SYNTAX', line, 'only a comment may follow a closing quote');
+    return value.slice(0, end);
+  }
+  // A hash starts a comment only after a space; other hashes are scalar text.
+  const hash = value.indexOf(' #');
+  const scalar = hash < 0 ? value : value.slice(0, hash).trimEnd();
+  if (value[0] === "'") fail('E_SYNTAX', line, 'single-quoted scalars are unsupported');
+  if (!isPlain(scalar)) fail('E_SYNTAX', line, 'unsupported plain scalar; double-quote it');
+  return scalar;
+}
+const emptyCollection = text => /^(\{\}|\[\])(?: +#.*)?$/.test(text) ? (text[0] === '{' ? new Map() : []) : undefined;
+
+function resolve(fromScalar, scalar, line, path, key) {
+  if (!fromScalar) return scalar;
+  try { return fromScalar(scalar); }
+  catch (error) {
+    if (error instanceof Rejection) fail(error.code, line, error.detail, showPath([...path, key]));
+    throw error;
+  }
+}
+
+function parseMinimal(text, fromScalar) {
+  const root = new Map();
+  const lines = text.slice(0, -1).split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const line = index + 1;
+    const body = lines[index];
+    const colon = body.indexOf(':');
+    const scalar = body.slice(colon + 2);
+    if (colon < 0 || body[colon + 1] !== ' ' || !/^"[^"\\]*"$/.test(scalar))
+      fail('E_SYNTAX', line, 'expected key: "value" without \\ or " inside');
+    const key = body.slice(0, colon);
+    if (!isKey(key)) fail('E_KEY', line, 'unsupported key');
+    if (root.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
+    root.set(key, resolve(fromScalar, scalar, line, [], key));
+  }
+  return root;
+}
+
+// One pass over lines with a stack of open collections, one per depth.
+function parseBalanced(text, fromScalar) {
+  const lines = text.slice(0, -1).split('\n');
+  const stack = [];
+  let root;
+  let rootEmpty = false;
+  let pending; // a `key:` or `-` line waiting for its child collection
+  for (let index = 0; index < lines.length; index++) {
+    const line = index + 1;
+    const trimmed = lines[index].trimEnd();
+    const body = trimmed.trimStart();
+    if (!body || body[0] === '#') continue;
+    const indent = trimmed.length - body.length;
+    if (indent % 2) fail('E_SYNTAX', line, 'expected two-space indentation');
+    const depth = indent / 2 + 1;
+    if (depth > maxDepth) fail('E_DEPTH', line, 'maximum depth is 32');
+    const kind = body === '-' || body.startsWith('- ') ? 'seq' : 'map';
+    if (root === undefined) {
+      if (indent) fail('E_SYNTAX', line, 'root must start at column 1');
+      root = emptyCollection(body);
+      if (root) { rootEmpty = true; continue; }
+      root = kind === 'map' ? new Map() : [];
+      stack[0] = { kind, node: root, path: [] };
+    } else if (rootEmpty) fail('E_SYNTAX', line, 'content after an empty root');
+    if (pending) {
+      if (depth !== pending.depth + 1) fail('E_SYNTAX', line, 'expected an indented child collection');
+      const node = kind === 'map' ? new Map() : [];
+      pending.fill(node);
+      stack[pending.depth] = { kind, node, path: pending.path };
+      pending = undefined;
+    } else if (depth > stack.length) fail('E_SYNTAX', line, 'unexpected indentation');
+    stack.length = depth;
+    const frame = stack[depth - 1];
+    if (frame.kind !== kind) fail('E_SYNTAX', line, 'mixed collection kinds');
+    let key;
+    let value;
+    if (kind === 'seq') {
+      key = frame.node.length;
+      value = body.slice(1).trimStart();
+    } else {
+      const colon = body.indexOf(':');
+      if (colon < 0) fail('E_SYNTAX', line, 'expected key: value');
+      key = body.slice(0, colon);
+      value = body.slice(colon + 1);
+      if (value && value[0] !== ' ') fail('E_SYNTAX', line, 'expected a space after the colon');
+      if (!isKey(key)) fail('E_KEY', line, 'unsupported key');
+      if (frame.node.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
+      value = value.trimStart();
+    }
+    if (!value || value[0] === '#') {
+      // Reserve the slot now so the child keeps its position in the parent.
+      const { node } = frame;
+      let fill;
+      if (kind === 'map') { node.set(key, undefined); fill = child => node.set(key, child); }
+      else { node.push(undefined); fill = child => { node[key] = child; }; }
+      pending = { depth, path: [...frame.path, key], line, fill };
+      continue;
+    }
+    const child = emptyCollection(value) ?? resolve(fromScalar, lexScalar(value, line), line, frame.path, key);
+    if (kind === 'map') frame.node.set(key, child);
+    else frame.node.push(child);
+  }
+  if (pending) fail('E_SYNTAX', pending.line, 'missing child collection');
+  if (root === undefined) fail('E_EMPTY', 1, 'expected a collection');
+  return root;
+}
+
+export function parse(text, fromScalar, profile = 'B') {
+  checkProfile(profile);
+  if (fromScalar !== undefined && typeof fromScalar !== 'function')
+    throw new TypeError('fromScalar must be a function');
+  checkText(text);
+  return profile === 'M' ? parseMinimal(text, fromScalar) : parseBalanced(text, fromScalar);
+}
+// Validation is parsing with the same grammar, discarding the result.
+export function validate(text, fromScalar, profile = 'B') { parse(text, fromScalar, profile); }
+
+// Errors carry preorder node numbers, counting the root as 1; that equals the
+// record line of the shell transport.
+export function generate(value, toScalar, profile = 'B') {
+  checkProfile(profile);
+  if (typeof toScalar !== 'function') throw new TypeError('generate requires a toScalar function');
+  const out = [];
+  const path = [];
+  const ancestors = new Set();
+  let count = 0;
+  function scalar(leaf, line) {
+    let text;
+    try { text = toScalar(leaf); }
+    catch (error) {
+      if (error instanceof Rejection) fail(error.code, line, error.detail, showPath(path));
+      throw error;
+    }
+    if (!isScalar(text, profile)) fail('E_SCALAR', line, 'the resolver wrote an invalid scalar', showPath(path));
+    return text;
+  }
+  function visit(node, depth, prefix) {
+    const line = ++count;
+    if (depth > maxDepth) fail('E_DEPTH', line, 'maximum depth is 32', showPath(path));
+    const isMap = node instanceof Map;
+    if (!isMap && !Array.isArray(node)) {
+      if (!depth) fail('E_SYNTAX', line, 'the root must be a Map or an array');
+      out.push(`${prefix} ${scalar(node, line)}\n`);
+      return;
+    }
+    if (profile === 'M' && depth) fail('E_SYNTAX', line, 'YAM(M) values are scalars', showPath(path));
+    if (profile === 'M' && !isMap) fail('E_SYNTAX', line, 'the YAM(M) root is a Map');
+    if (ancestors.has(node)) fail('E_SYNTAX', line, 'cyclic collection', showPath(path));
+    const size = isMap ? node.size : node.length;
+    if (!size) {
+      if (profile === 'M') fail('E_EMPTY', line, 'expected at least one entry');
+      out.push(`${prefix}${depth ? ' ' : ''}${isMap ? '{}' : '[]'}\n`);
+      return;
+    }
+    if (depth) out.push(`${prefix}\n`);
+    const indent = '  '.repeat(depth);
+    ancestors.add(node);
+    if (isMap) for (const [key, child] of node) {
+      path.push(key);
+      if (!isKey(key)) fail('E_KEY', count + 1, 'unsupported key', showPath(path));
+      visit(child, depth + 1, `${indent}${key}:`);
+      path.pop();
+    } else for (let i = 0; i < node.length; i++) {
+      path.push(i);
+      if (!Object.hasOwn(node, i)) fail('E_SYNTAX', count + 1, 'sparse sequence', showPath(path));
+      visit(node[i], depth + 1, `${indent}-`);
+      path.pop();
+    }
+    ancestors.delete(node);
+  }
+  visit(value, 0, '');
+  return out.join('');
+}
