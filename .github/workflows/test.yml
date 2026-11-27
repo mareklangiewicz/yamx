@@ -64,7 +64,9 @@ jobs:
         run: ENGINE=docker sh scripts/portability.sh
   deep:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Mutations plus three benchmark drivers (four minutes each at most) took
+    # 17 minutes before the next-core driver on a slow runner.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

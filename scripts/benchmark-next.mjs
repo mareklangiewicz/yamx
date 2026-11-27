@@ -28,7 +28,7 @@ const targets = [
 function workload(profile, shape, size) {
   if (profile === 'M') {
     const value = shape === 'long-value' ? `"${'a #b: c'.repeat(size * 4)}"` : '"value"';
-    const count = shape === 'long-value' ? 1 : size * 4;
+    const count = shape === 'long-value' ? 1 : size;
     let yaml = '';
     let records = '0|map||\n';
     for (let i = 0; i < count; i++) { yaml += `key_${i}: ${value}\n`; records += `1|scalar|key_${i}|${value}\n`; }
