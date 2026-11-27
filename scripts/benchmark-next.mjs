@@ -1,6 +1,6 @@
-// Scaling workloads for the next core (#24): many records, long keys and
-// values, escape and space runs, and late failures, for validate, parse and
-// generate in every target. The shell library is sourced; JS and Lua run
+// Scaling workloads for the next core (#24) and its typed resolver (#25): many
+// records, long keys and values, escape and space runs, and late failures,
+// for validate, parse and generate in every target. The shell library is sourced; JS and Lua run
 // through the spec drivers. Each workload is a 15 s hang guard; timing alone
 // is not a complexity proof (docs/quality.md).
 import { spawnSync } from 'node:child_process';
@@ -15,13 +15,18 @@ const input = join(directory, 'input');
 const full = process.argv.includes('--full');
 const sizes = full ? [250, 1000, 4000] : [100, 400, 1600];
 const library = '. ./src/next/yamx.sh && operation=$1 && shift && "yamx_$operation" "$@"';
+// Shapes named typed-* run with the typed resolver, all others with raw.
+const shellResolver = (shape, operation) => shape.startsWith('typed-') ? ['--resolver', 'src/next/yamx-typed.awk']
+  : operation === 'generate' ? ['--resolver', 'raw'] : [];
+const driverResolver = shape => shape.startsWith('typed-') ? ['--resolver', 'typed'] : [];
 const targets = [
   ...['dash', 'bash', 'zsh'].map(shell => ({ name: shell,
-    args: (profile, operation) => [shell, ['-c', library, 'sh', operation, '--profile', profile,
-      ...(operation === 'generate' ? ['--resolver', 'raw'] : []), input]] })),
-  { name: 'node', args: (profile, operation) => [process.execPath, ['spec/next/driver.mjs', '--profile', profile, operation, input]] },
-  ...['lua5.1', 'luajit', 'lua5.4'].map(lua => ({ name: lua,
-    args: (profile, operation) => [lua, ['spec/next/driver.lua', '--profile', profile, operation, input]] })),
+    args: (profile, operation, shape) => [shell, ['-c', library, 'sh', operation, '--profile', profile,
+      ...shellResolver(shape, operation), input]] })),
+  { name: 'node', args: (profile, operation, shape) => [process.execPath,
+    ['spec/next/driver.mjs', '--profile', profile, ...driverResolver(shape), operation, input]] },
+  ...['lua5.1', 'luajit', 'lua5.4'].map(lua => ({ name: lua, args: (profile, operation, shape) => [lua,
+    ['spec/next/driver.lua', '--profile', profile, ...driverResolver(shape), operation, input]] })),
 ];
 
 // Each shape gives the YAML text and the records parse emits for it.
@@ -35,6 +40,11 @@ function workload(profile, shape, size) {
     if (shape === 'late-duplicate') { yaml += 'key_0: "x"\n'; records += '1|scalar|key_0|"x"\n'; }
     if (shape === 'late-invalid') { yaml += 'bad: "\0"\n'; records += '1|scalar|bad|"\0"\n'; }
     return { yaml, records };
+  }
+  // Typed decodes every escape and quotes the string again on generate.
+  if (shape === 'typed-escapes') {
+    const decoded = '"\\'.repeat(size * 8);
+    return { yaml: `key: "${'\\"\\\\'.repeat(size * 8)}"\n`, records: `0|map||\n1|str|key|${decoded}\n` };
   }
   if (['long-key', 'long-plain', 'escapes', 'spaces', 'comment'].includes(shape)) {
     const key = shape === 'long-key' ? `key_${'x$./-'.repeat(size * 4)}` : 'key';
@@ -56,7 +66,7 @@ function workload(profile, shape, size) {
 
 // One shape per distinct cost; the deep job's driver budget is four minutes.
 const shapes = {
-  B: ['nested', 'long-key', 'escapes', 'spaces', 'comment', 'late-invalid'],
+  B: ['nested', 'long-key', 'escapes', 'typed-escapes', 'spaces', 'comment', 'late-invalid'],
   M: ['many', 'late-duplicate'],
 };
 // The comment shape guards the awk trim (1 MiB at full size), so it runs only
@@ -78,7 +88,7 @@ try {
         const samples = [];
         for (let sample = 0; sample < (full ? 3 : 1); sample++) {
           if (performance.now() - started > 240000) throw new Error('next benchmark total time budget exceeded');
-          const [command, args] = target.args(profile, operation);
+          const [command, args] = target.args(profile, operation, shape);
           const before = performance.now();
           const result = spawnSync(command, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 });
           if (result.error || result.signal) throw result.error || new Error(`${target.name}: ${result.signal}`);

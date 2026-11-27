@@ -3,6 +3,8 @@
 // parse(text) returns the untyped view, whose scalars are exact source text.
 // A resolver is a per-scalar hook (#16): parse(text, fromScalar) and
 // generate(value, toScalar). The profile argument comes last; B is the default.
+// toScalar also receives the profile, for isScalar: until the per-profile
+// files of #27, it is how a resolver knows which scalars the core accepts.
 // Error paths name keys and sequence indexes from 0, as the shell core does.
 
 export class YamxError extends Error {
@@ -102,8 +104,8 @@ const emptyCollection = text => /^(\{\}|\[\])(?: +#.*)?$/.test(text) ? (text[0] 
 
 // Run a resolver hook: a rejection gets the line and the path (built only on
 // failure), and any other error passes through unchanged.
-function runHook(hook, input, line, path) {
-  try { return hook(input); }
+function runHook(hook, input, line, path, profile) {
+  try { return hook(input, profile); }
   catch (error) {
     if (error instanceof Rejection) fail(error.code, line, error.detail, showPath(path()));
     throw error;
@@ -217,7 +219,7 @@ export function generate(value, toScalar, profile = 'B') {
   const ancestors = new Set();
   let count = 0;
   function scalar(leaf, line) {
-    const text = runHook(toScalar, leaf, line, () => path);
+    const text = runHook(toScalar, leaf, line, () => path, profile);
     if (!isScalar(text, profile)) fail('E_SCALAR', line, 'the resolver wrote an invalid scalar', showPath(path));
     return text;
   }

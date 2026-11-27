@@ -5,6 +5,8 @@
 -- parse(text, from_scalar) and generate(value, to_scalar). A hook rejects with
 -- `return nil, code, message`; the core adds the line and the path. Paths
 -- name keys and sequence indexes from 1, Lua's own base (JS and shell use 0).
+-- to_scalar also receives the profile, for is_scalar: until the per-profile
+-- files of #27, it is how a resolver knows which scalars the core accepts.
 local M = {}
 
 local error_mt = { __tostring = function(e)
@@ -147,8 +149,8 @@ local function empty_collection(text)
 end
 
 -- Run a resolver hook: `nil, code, message` gets the line and the path.
-local function run_hook(hook, input, line, path, key)
-  local value, code, message = hook(input)
+local function run_hook(hook, input, line, path, key, profile)
+  local value, code, message = hook(input, profile)
   if value == nil then
     if type(code) ~= 'string' then error('a resolver returned nil without an error code', 0) end
     fail(code, line, tostring(message), show_path(path, key))
@@ -301,7 +303,7 @@ function M.generate(value, to_scalar, profile)
   if type(to_scalar) ~= 'function' then error('generate requires a to_scalar function', 2) end
   local out, path, ancestors, count = {}, {}, {}, 0
   local function scalar(leaf, line)
-    local text = run_hook(to_scalar, leaf, line, path)
+    local text = run_hook(to_scalar, leaf, line, path, nil, profile)
     if not M.is_scalar(text, profile) then
       fail('E_SCALAR', line, 'the resolver wrote an invalid scalar', show_path(path))
     end

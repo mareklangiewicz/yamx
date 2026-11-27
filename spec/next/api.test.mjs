@@ -1,10 +1,11 @@
-// JS API contract of the next core (#24): the untyped view, the per-scalar
-// hook seam, generate checks, and scalar boundaries checked against an
-// independent YAML 1.2 reader.
+// JS API contract of the next core (#24) and its typed resolver (#25): the
+// untyped view, the per-scalar hook seam, generate checks, native typed
+// values, and both checked against independent YAML 1.1 and 1.2 readers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as yamlParse } from 'yaml';
 import { parse, validate, generate, raw, reject, isScalar, isKey, YamxError } from '../../src/next/yamx.mjs';
+import * as typed from '../../src/next/yamx-typed.mjs';
 
 const fails = (run, code, line, path) => assert.throws(run, error => error instanceof YamxError
   && error.code === code && error.line === line && (path === undefined || error.path === path)
@@ -171,4 +172,85 @@ test('seeded trees round-trip through generate and parse, and the oracle reads t
     assert.equal(generate(parse(text), raw.toScalar), text);
     assert.deepEqual(oracle(text), decoded(value), text);
   }
+});
+
+// Typed resolver (#25): spellings and records are in spec/next/typed_spec.sh;
+// these are the native JS values.
+test('typed reads null, booleans, safe-integer Numbers and strings', () => {
+  const text = 'a: null\nb: true\nc: -42\nd: YAMX\ne: "123"\nf:\n  - false\n  - "a \\"q\\" \\\\"\n';
+  assert.deepEqual(parse(text, typed.fromScalar),
+    new Map([['a', null], ['b', true], ['c', -42], ['d', 'YAMX'], ['e', '123'], ['f', [false, 'a "q" \\']]]));
+  fails(() => parse('a:\n  - 1\n  - 9007199254740993\n', typed.fromScalar), 'E_RANGE', 3, 'a[1]');
+  fails(() => parse('a: "x"\nb: "\\n"\n', typed.fromScalar, 'M'), 'E_SYNTAX', 2);
+});
+
+test('typed writes -0 as 0 and rejects values it cannot represent, with the node number and path', () => {
+  assert.equal(generate(new Map([['z', -0]]), typed.toScalar), 'z: 0\n');
+  for (const value of [1.5, NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53)])
+    fails(() => generate(new Map([['a', 1], ['v', [value]]]), typed.toScalar), 'E_RANGE', 4, 'v[0]');
+  for (const value of ['a\nb', 'a\tb', 'caf\u00e9', '\u0000'])
+    fails(() => generate(new Map([['v', value]]), typed.toScalar), 'E_STRING', 2, 'v');
+  for (const value of [undefined, 1n, () => 1, Symbol('s'), new Date(0), {}, new Number(1), new String('x')])
+    fails(() => generate(new Map([['v', value]]), typed.toScalar), 'E_VALUE', 2, 'v');
+});
+
+test('typed quotes every YAM(M) string and leaves other M values to the core', () => {
+  assert.equal(generate(new Map([['a', 'x'], ['b', '']]), typed.toScalar, 'M'), 'a: "x"\nb: ""\n');
+  assert.deepEqual(parse('a: "x"\n', typed.fromScalar, 'M'), new Map([['a', 'x']]));
+  for (const value of [1, true, null, 'say "hi"', 'C:\\x'])
+    fails(() => generate(new Map([['v', value]]), typed.toScalar, 'M'), 'E_SCALAR', 2, 'v');
+});
+
+// Seeded trees of typed values: generate, then parse back; both oracles must
+// read the generated text as the same values.
+const yaml12 = text => yamlParse(text, { version: '1.2', schema: 'core', mapAsMap: true, intAsBigInt: true });
+const yaml11 = text => yamlParse(text, { version: '1.1', schema: 'yaml-1.1', mapAsMap: true, intAsBigInt: true });
+// The oracles read integers as BigInt, so a rounded double cannot hide a mismatch.
+function bigints(value) {
+  if (value instanceof Map) return new Map([...value].map(([key, child]) => [key, bigints(child)]));
+  if (Array.isArray(value)) return value.map(bigints);
+  return typeof value === 'number' ? BigInt(value) : value;
+}
+test('seeded typed trees round-trip, and YAML 1.1 and 1.2 readers read the same values', () => {
+  const next = random(25);
+  const pick = list => list[Math.floor(next() * list.length)];
+  const limit = 2 ** 53 - 1;
+  const leaf = () => {
+    const roll = next();
+    if (roll < 0.1) return null;
+    if (roll < 0.2) return next() < 0.5;
+    if (roll < 0.4) return pick([0, 1, -1, limit, -limit, Math.floor((next() - 0.5) * 2e6)]);
+    let text = '';
+    for (let i = Math.floor(next() * 7); i > 0; i--)
+      text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3']);
+    return text;
+  };
+  const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z']);
+  const tree = depth => {
+    if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
+    if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
+    const map = new Map();
+    for (let i = Math.floor(next() * 4); i > 0; i--) map.set(key(), tree(depth + 1));
+    return map;
+  };
+  for (let round = 0; round < 300; round++) {
+    const value = tree(0);
+    const text = generate(value, typed.toScalar);
+    const back = parse(text, typed.fromScalar);
+    assert.deepEqual(back, value, text);
+    assert.equal(generate(back, typed.toScalar), text);
+    assert.deepEqual(yaml12(text), bigints(value), text);
+    assert.deepEqual(yaml11(text), bigints(value), text);
+  }
+});
+
+test('YAML 1.1 and 1.2 readers read every accepted typed spelling the same way', () => {
+  const text = 'nil: null\nt: true\nf: false\nz: 0\nmax: 9007199254740991\nmin: -9007199254740991\n' +
+    'w: YAMX\np: /usr/local\nu: _x\nq: "yes"\nh: "$HOME"\ne: ""\ns: say "hi" \\o/\nesc: "\\"\\\\"\n';
+  const expected = new Map([['nil', null], ['t', true], ['f', false], ['z', 0], ['max', 2 ** 53 - 1],
+    ['min', 1 - 2 ** 53], ['w', 'YAMX'], ['p', '/usr/local'], ['u', '_x'], ['q', 'yes'], ['h', '$HOME'],
+    ['e', ''], ['s', 'say "hi" \\o/'], ['esc', '"\\']]);
+  assert.deepEqual(parse(text, typed.fromScalar), expected);
+  assert.deepEqual(yaml12(text), bigints(expected));
+  assert.deepEqual(yaml11(text), bigints(expected));
 });

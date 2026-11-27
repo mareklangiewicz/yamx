@@ -52,7 +52,7 @@ try {
         run(`Standalone ${profile}: ${shell}`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', shell]);
     }
     for (const lua of ['lua5.1', 'luajit', 'lua5.4']) {
-      run(`Lua syntax: ${lua}`, lua, ['-e', "for _, f in ipairs({ 'src/yamx.lua', 'src/cli.lua', 'spec/lua_api.lua', 'src/next/yamx.lua', 'spec/next/driver.lua', 'spec/next/lua_api.lua' }) do assert(loadfile(f)) end"]);
+      run(`Lua syntax: ${lua}`, lua, ['-e', "for _, f in ipairs({ 'src/yamx.lua', 'src/cli.lua', 'spec/lua_api.lua', 'src/next/yamx.lua', 'src/next/yamx-typed.lua', 'spec/next/driver.lua', 'spec/next/lua_api.lua' }) do assert(loadfile(f)) end"]);
       run(`Lua shared specification: ${lua}`, shellspec, ['--format', 'progress', 'spec'],
         { YAMX_IMPL: 'lua', YAMX_LUA: lua });
       run(`Lua API and CLI contracts: ${lua}`, process.execPath,

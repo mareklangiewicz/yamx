@@ -54,9 +54,10 @@ documentation links and anchors must resolve.
 The gate runs bounded ShellCheck, JavaScript syntax checks, the shared ShellSpec
 contract under dash/Bash/zsh, the JS version of that contract, and Node API/CLI,
 all-byte, interoperability, seeded-generation, and independent YAML checks.
-The next core in `src/next/` (#24) joins every ShellSpec run through
-`spec/next/`, plus its JS API check against the independent YAML reader and
-its Lua API check under each Lua.
+The next core in `src/next/` (#24) and its typed resolver
+(`yamx-typed.*`, #25) join every ShellSpec run through `spec/next/`, plus
+their JS API check against independent YAML 1.1 and 1.2 readers and their Lua
+API check under each Lua.
 Lua runs the shared specification plus API/CLI checks under Lua 5.1, LuaJIT
 and Lua 5.4; YAMX_LUA selects the runtime in focused test invocations.
 Every target is required; missing tools fail. Independent checks continue after
@@ -141,6 +142,14 @@ an awk hash table. This is an independent shell/POSIX implementation, not a
 wrapper around the JavaScript parser. Input must remain stable while processing.
 Temporary disk use scales with input and output; this is not a streaming API.
 
+The next typed resolver (#25) decodes and escapes each string with a few
+whole-string substitutions in every language (awk `gsub`, JS `replace`, Lua
+`gsub`), never per character. Awk replacement strings differ between awks:
+gawk and mawk keep both backslashes of `"\\\\"`, so a lone backslash is
+written `"\\"`, and an escaped match is `"\\\\&"`. BusyBox awk reads `\/`
+inside a bracket expression as a backslash or a slash; spell such classes as
+string regexes, such as `"^[A-Za-z_/]"`.
+
 Lua uses bounded byte/line scans, ordered node lists, and per-map key tables.
 Quoted strings copy spans into a list and join once; trimming scans from the
 end, avoiding unanchored suffix searches on long runs of interior spaces.
@@ -207,7 +216,8 @@ marked with `distribution: true` in the JSONL.
 Scaling workloads exercise increasing record counts, long keys/values, duplicates,
 and invalid bytes near EOF across all operations and required shells plus JS.
 Both M and B have separate workload drivers, and `scripts/benchmark-next.mjs`
-covers the next core in `src/next/` (#24). Full runs record three samples
+covers the next core in `src/next/` (#24), with its `typed-*` shapes run
+through the typed resolver (#25). Full runs record three samples
 and report the median as JSONL. A workload gets
 15 seconds and each profile's measurement driver gets four minutes. CI preserves the
 measurements as an artifact. These generous hang guards are gates; relative

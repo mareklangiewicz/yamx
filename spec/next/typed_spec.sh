@@ -1,0 +1,291 @@
+Describe 'Next typed resolver (#25)'
+  # Typed reads only spellings that common YAML 1.1 and 1.2 readers all read
+  # the same way (#18), and rejects every other spelling loudly. Records carry
+  # the kinds str, int, bool and null; a str value is the exact decoded string.
+  typed() {
+    input="$SHELLSPEC_TMPBASE/typed-input"
+    cat > "$input"
+    operation=$1
+    shift
+    case ${YAMX_IMPL:-shell} in
+      js) node spec/next/driver.mjs --resolver typed "$@" "$operation" "$input" ;;
+      lua) "${YAMX_LUA:-lua5.1}" spec/next/driver.lua --resolver typed "$@" "$operation" "$input" ;;
+      *) "${YAMX_SHELL:-sh}" -c '. ./src/next/yamx.sh && operation=$1 && shift && "yamx_$operation" "$@"' \
+        sh "$operation" --resolver src/next/yamx-typed.awk "$@" "$input" ;;
+    esac
+  }
+
+  Describe 'reading'
+    It 'reads plain words as strings'
+      Data
+        #|name: YAMX
+      End
+      When call typed parse
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|str|name|YAMX')"
+      The stderr should be blank
+    End
+
+    It 'reads exactly lowercase null, true and false, and safe decimal integers'
+      Data
+        #|none: null
+        #|yes_: true
+        #|no_: false
+        #|zero: 0
+        #|count: 42
+        #|below: -7
+        #|max: 9007199254740991
+        #|min: -9007199254740991
+      End
+      When call typed parse
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|null|none|' '1|bool|yes_|true' '1|bool|no_|false' \
+        '1|int|zero|0' '1|int|count|42' '1|int|below|-7' '1|int|max|9007199254740991' '1|int|min|-9007199254740991')"
+      The stderr should be blank
+    End
+
+    It 'reads double-quoted scalars as strings, decoding only \" and \\'
+      Data
+        #|word: "true"
+        #|number: "123"
+        #|norway: "NO"
+        #|home: "$HOME"
+        #|empty: ""
+        #|quote: "say \"hi\""
+        #|path: "C:\\tools\\"
+        #|pipe: "a|b # not a comment"
+      End
+      When call typed parse
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|str|word|true' '1|str|number|123' '1|str|norway|NO' \
+        '1|str|home|$HOME' '1|str|empty|' '1|str|quote|say "hi"' '1|str|path|C:\tools\' '1|str|pipe|a|b # not a comment')"
+      The stderr should be blank
+    End
+
+    It 'reads YAM(M) values, which are always quoted, as strings'
+      Data
+        #|name: "yamx"
+        #|empty: ""
+      End
+      When call typed parse --profile M
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|str|name|yamx' '1|str|empty|')"
+      The stderr should be blank
+    End
+  End
+
+  Context 'escapes other than \" and \\'
+    # Decoded strings are printable ASCII only (#18 amendment), so every
+    # language holds the same strings; read LF or TAB with the raw resolver.
+    Parameters
+      '\n'
+      '\t'
+      '\/'
+      '\u0041'
+      '\x41'
+      '\q'
+      '\ '
+    End
+    It "rejects <$1> with E_ESCAPE on its line"
+      Data printf 'ok: 1\nv: "a%sb"\n' "$1"
+      When call typed parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_ESCAPE line 2:'
+    End
+  End
+
+  Describe 'rejected plain spellings'
+    Context 'integers beyond the safe range, and -0'
+      # The range is checked on the digits, before any conversion can round.
+      Parameters
+        '9007199254740992'
+        '-9007199254740992'
+        '9007199254740993'
+        '12345678901234567890'
+        '-0'
+      End
+      It "rejects <$1> with E_RANGE on its line"
+        Data printf 'ok: 1\nv: %s\n' "$1"
+        When call typed parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_RANGE line 2:'
+      End
+    End
+
+    Context 'spellings that YAML readers disagree on, or that are not strings'
+      # Norway words are 1.1 booleans in any case; other case forms of null,
+      # true and false, floats, other integer forms and non-word starts are
+      # read differently by 1.1 and 1.2 readers, or are not strings at all.
+      Parameters
+        'yes'
+        'No'
+        'NO'
+        'on'
+        'OFF'
+        'y'
+        'N'
+        'True'
+        'FALSE'
+        'Null'
+        'NULL'
+        '~'
+        '007'
+        '+1'
+        '0x1F'
+        '0o7'
+        '1_000'
+        '9.3'
+        '1e3'
+        '.inf'
+        '-.inf'
+        '.nan'
+        '12:30'
+        '-5x'
+        '$HOME'
+        '.hidden'
+        '-dash'
+      End
+      It "rejects <$1> with E_SPELLING on its line"
+        Data printf 'ok: 1\nv: %s\n' "$1"
+        When call typed parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_SPELLING line 2:'
+      End
+    End
+  End
+
+  Describe 'writing'
+    It 'writes a string plain exactly when it reads back the same, and quotes it otherwise'
+      Data
+        #|0|map||
+        #|1|str|name|YAMX
+        #|1|str|path|/usr/local
+        #|1|str|answer|no
+        #|1|str|word|true
+        #|1|str|number|123
+        #|1|str|colon|a: b
+        #|1|str|home|$HOME
+        #|1|str|empty|
+        #|1|str|inner|say "hi"
+        #|1|str|tools|C:\tools\
+        #|1|str|pipe|a|b
+        #|1|str|quote|"hi" there
+        #|1|str|slash|\\server\
+        #|1|str|both|- \"x\"
+      End
+      When call typed generate
+      The status should be success
+      The output should eq "$(printf '%s\n' 'name: YAMX' 'path: /usr/local' 'answer: "no"' 'word: "true"' \
+        'number: "123"' 'colon: "a: b"' 'home: "$HOME"' 'empty: ""' 'inner: say "hi"' \
+        'tools: C:\tools\' 'pipe: a|b' 'quote: "\"hi\" there"' 'slash: "\\\\server\\"' \
+        'both: "- \\\"x\\\""')"
+      The stderr should be blank
+    End
+
+    It 'writes integers, booleans and null plain, in nested collections'
+      Data
+        #|0|map||
+        #|1|int|count|42
+        #|1|int|below|-9007199254740991
+        #|1|bool|on_|true
+        #|1|seq|items|
+        #|2|bool||false
+        #|2|null||
+        #|2|map||
+        #|3|int|zero|0
+      End
+      When call typed generate
+      The status should be success
+      The output should eq "$(printf '%s\n' 'count: 42' 'below: -9007199254740991' 'on_: true' 'items:' \
+        '  - false' '  - null' '  -' '    zero: 0')"
+      The stderr should be blank
+    End
+
+    It 'quotes every YAM(M) string, since M values are always quoted'
+      Data
+        #|0|map||
+        #|1|str|name|yamx
+        #|1|str|empty|
+      End
+      When call typed generate --profile M
+      The status should be success
+      The output should eq "$(printf '%s\n' 'name: "yamx"' 'empty: ""')"
+      The stderr should be blank
+    End
+
+    It 'rejects an integer beyond the safe range with E_RANGE on its record line'
+      Data printf '0|map||\n1|int|ok|1\n1|int|big|9007199254740992\n'
+      When call typed generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_RANGE line 3:'
+    End
+
+    It 'rejects a record kind it does not write with E_VALUE'
+      Data printf '0|map||\n1|str|ok|x\n1|scalar|v|x\n'
+      When call typed generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_VALUE line 3:'
+    End
+
+    It 'leaves YAM(M) values the core cannot write to E_SCALAR'
+      # M values cannot hold a quote or a backslash, and are never plain.
+      Data printf '0|map||\n1|str|ok|x\n1|int|v|1\n'
+      When call typed generate --profile M
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_SCALAR line 3:'
+    End
+  End
+
+  Describe 'shell typed records'
+    # JS and Lua values cannot be malformed this way; their drivers convert
+    # records to native values first.
+    Skip if 'the shell library only' [ "${YAMX_IMPL:-shell}" != shell ]
+
+    Context 'malformed record values'
+      Parameters
+        'int' '007' 'E_VALUE'
+        'int' '+1' 'E_VALUE'
+        'int' '1.0' 'E_VALUE'
+        'int' '' 'E_VALUE'
+        'int' '-0' 'E_RANGE'
+        'bool' 'yes' 'E_VALUE'
+        'bool' 'True' 'E_VALUE'
+        'null' 'x' 'E_VALUE'
+      End
+      It "rejects a $1 record holding <$2> with $3"
+        Data printf '0|map||\n1|str|ok|x\n1|%s|v|%s\n' "$1" "$2"
+        When call typed generate
+        The status should eq 1
+        The output should be blank
+        The stderr should start with "$3 line 3:"
+      End
+    End
+
+    It 'rejects a string with a TAB, which only a TAB separator lets through, with E_STRING'
+      tab_string() {
+        printf '0\tmap\t\t\n1\tstr\tv\ta\tb\n' | typed generate --sep "$(printf '\t')"
+      }
+      When call tab_string
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_STRING line 2:'
+    End
+
+    It 'reads and writes with any separator, keeping it inside a string'
+      roundtrip() {
+        printf 'a: "x;y"\n' | typed parse --sep ';' > "$SHELLSPEC_TMPBASE/typed-records" &&
+          cat "$SHELLSPEC_TMPBASE/typed-records" &&
+          typed generate --sep ';' < "$SHELLSPEC_TMPBASE/typed-records"
+      }
+      When call roundtrip
+      The status should be success
+      The output should eq "$(printf '%s\n' '0;map;;' '1;str;a;x;y' 'a: x;y')"
+    End
+  End
+End

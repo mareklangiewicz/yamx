@@ -1,5 +1,6 @@
--- Lua API contract of the next core (#24): the untyped view, the per-scalar
--- hook seam and generate checks. Run from the repository root:
+-- Lua API contract of the next core (#24) and its typed resolver (#25): the
+-- untyped view, the per-scalar hook seam, generate checks and native typed
+-- values. Run from the repository root:
 --   lua5.1 spec/next/lua_api.lua (also luajit, lua5.4)
 package.path = 'src/next/?.lua;' .. package.path
 local yamx = require('yamx')
@@ -112,5 +113,46 @@ assert(yamx.generate(value, raw.to_scalar, 'M') == 'name: "yamx"\n$id: ""\n')
 fails('E_SCALAR', 2, 'a', yamx.generate, map({ { 'a', 'plain' } }), raw.to_scalar, 'M')
 fails('E_SYNTAX', 2, 'a', yamx.generate, map({ { 'a', map() } }), raw.to_scalar, 'M')
 fails('E_EMPTY', 1, nil, yamx.generate, map(), raw.to_scalar, 'M')
+
+-- Typed resolver (#25): spellings and records are in spec/next/typed_spec.sh;
+-- these are the native Lua values.
+local typed = require('yamx-typed')
+local null = typed.null
+value = yamx.parse('a: null\nb: true\nc: -42\nd: YAMX\ne: "123"\nf:\n  - false\n  - "q \\" \\\\"\n', typed.from_scalar)
+assert(value[1][2] == null, 'the one null singleton')
+same(value, map({ { 'a', null }, { 'b', true }, { 'c', -42 }, { 'd', 'YAMX' }, { 'e', '123' },
+  { 'f', seq({ false, 'q " \\' }) } }), 'typed view')
+if math.type then assert(math.type(value[3][2]) == 'integer', 'Lua 5.4 reads integers as integers') end
+value = yamx.parse('max: 9007199254740991\nmin: -9007199254740991\n', typed.from_scalar)
+assert(value[1][2] == 2 ^ 53 - 1 and value[2][2] == 1 - 2 ^ 53, 'the safe range is exact')
+-- 9007199254740993 rounds to 2^53 as a Lua 5.1 double; the digits are checked first.
+fails('E_RANGE', 3, 'a[2]', yamx.parse, 'a:\n  - 1\n  - 9007199254740993\n', typed.from_scalar)
+fails('E_SPELLING', 1, 'a', yamx.parse, 'a: No\n', typed.from_scalar)
+fails('E_ESCAPE', 1, 'a', yamx.parse, 'a: "\\t"\n', typed.from_scalar)
+
+assert(yamx.generate(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'q', 'no' } }), typed.to_scalar)
+  == 'z: 0\nf: 3\nu: null\nq: "no"\n', 'integral floats are integers; -0 is written 0')
+for _, v in ipairs({ 1.5, 0 / 0, math.huge, -math.huge, 2 ^ 53, -2 ^ 53 }) do
+  fails('E_RANGE', 4, 'v[1]', yamx.generate, map({ { 'a', 1 }, { 'v', seq({ v }) } }), typed.to_scalar)
+end
+for _, v in ipairs({ 'a\nb', 'a\tb', 'caf\195\169', '\0' }) do
+  fails('E_STRING', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
+end
+for _, v in ipairs({ print, coroutine.create(function() end), io.stdout, {}, setmetatable({}, {}) }) do
+  fails('E_VALUE', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
+end
+assert(yamx.generate(map({ { 'a', 'x' }, { 'b', '' } }), typed.to_scalar, 'M') == 'a: "x"\nb: ""\n')
+for _, v in ipairs({ 1, true, null, 'say "hi"' }) do
+  fails('E_SCALAR', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar, 'M')
+end
+
+-- parse(generate(v)) is v, and generating it again gives the same text.
+value = map({ { 'name', 'YAMX' }, { 'home', '$HOME' }, { 'n_', seq({ 0, -1, 2 ^ 53 - 1, true, null }) },
+  { 'q', '"a" \\ b' }, { 'e', '' }, { 'nested', seq({ map({ { 'x', 'on' } }), seq() }) } })
+local text = yamx.generate(value, typed.to_scalar)
+local back = yamx.parse(text, typed.from_scalar)
+same(back, value, 'typed round trip')
+assert(back[3][2][5] == null)
+assert(yamx.generate(back, typed.to_scalar) == text, 'stable after one round')
 
 print('Next core Lua API contracts passed')

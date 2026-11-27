@@ -201,7 +201,8 @@ yamx__core() {
 #     (preset to "scalar").
 #   to_scalar(kind, value): returns the scalar to write for a leaf record.
 # Either rejects by setting yamx_code (and yamx_message); the core adds the
-# line, and on parse the path (keys, and sequence indexes from 0).
+# line, and on parse the path (keys, and sequence indexes from 0). A resolver
+# may call yamx_is_scalar(text), the core's scalar check for the profile.
 function _reject(code, message, at, path) {
   print code " line " (at ? at : NR) ": " message (path != "" ? " (at " path ")" : "") > _errors
   _failed = 1
@@ -237,8 +238,9 @@ function _isplain(text,    first, last) {
   if (first == "-" && (length(text) == 1 || substr(text, 2, 1) == " ")) return 0
   return !index(text, ": ") && !index(text, " #") && last != ":" && last != " "
 }
-# The one scalar check: generate applies it to every written scalar.
-function _isscalar(text) {
+# The one scalar check: generate applies it to every written scalar, and
+# resolvers use it to choose between plain and double-quoted.
+function yamx_is_scalar(text) {
   if (text == "" || text ~ /[^ -~]/) return 0
   if (_profile == "M") return text ~ /^"[^"\\]*"$/
   if (substr(text, 1, 1) == "\"") return _quotedend(text) == length(text) + 1
@@ -338,7 +340,7 @@ function _record(depth, kind, key, value,    container, scalar) {
     yamx_message = ""
     scalar = to_scalar(kind, value)
     if (yamx_code != "") _reject(yamx_code, yamx_message)
-    if (!_isscalar(scalar)) _reject("E_SCALAR", "the resolver wrote an invalid scalar")
+    if (!yamx_is_scalar(scalar)) _reject("E_SCALAR", "the resolver wrote an invalid scalar")
   }
   _node(depth, kind, key, NR)
   _flushsaved(depth)
