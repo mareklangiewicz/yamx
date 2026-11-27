@@ -27,11 +27,11 @@ M — Minimal, files under [`dist/minimal/`](../dist/minimal), source revision `
 | Lua library | [`yamx.lua`](../dist/minimal/yamx.lua) | 5,845 | 149 | Lua 5.1/LuaJIT or newer; builtins only |
 | Lua CLI | [`yamx.lua`](../dist/minimal/yamx.lua), [`cli.lua`](../dist/minimal/cli.lua) | 8,035 | 190 | Lua plus POSIX sh/test for regular-file checks |
 
-B — Balanced, files under [`dist/balanced/`](../dist/balanced), source revision `9db37e6862e1d2ea314f262ec8ff6b09845e9f2aeecadb14216fe93ec68d84c9`:
+B — Balanced, files under [`dist/balanced/`](../dist/balanced), source revision `3074e9e8851012424c607c90aace0f2daf94614792b8f723213a35492caedf73`:
 
 | Usage | Required files | Bytes | Lines | Runtime dependencies |
 | --- | --- | ---: | ---: | --- |
-| Shell CLI | [`yamx.sh`](../dist/balanced/yamx.sh) | 12,761 | 339 | POSIX shell (dash, Bash, native zsh, BusyBox ash); `od`, `awk`, `sort`, `cat`, `mkdir`, `rm`; private temporary storage |
+| Shell CLI | [`yamx.sh`](../dist/balanced/yamx.sh) | 12,842 | 340 | POSIX shell (dash, Bash, native zsh, BusyBox ash); `od`, `awk`, `sort`, `cat`, `mkdir`, `rm`; private temporary storage |
 | JavaScript library | [`yamx.mjs`](../dist/balanced/yamx.mjs) | 12,038 | 273 | Native ES modules and language builtins |
 | JavaScript CLI | [`yamx.mjs`](../dist/balanced/yamx.mjs), [`cli.mjs`](../dist/balanced/cli.mjs) | 13,867 | 311 | Node 24+; Node builtins |
 | Lua library | [`yamx.lua`](../dist/balanced/yamx.lua) | 15,255 | 360 | Lua 5.1/LuaJIT or newer; builtins only |

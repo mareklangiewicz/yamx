@@ -3,7 +3,8 @@
 -- parse(text) returns the untyped view: tagged ordered maps of plain strings,
 -- each scalar its exact source text. A resolver is a per-scalar hook (#16):
 -- parse(text, from_scalar) and generate(value, to_scalar). A hook rejects with
--- `return nil, code, message`; the core adds the line and the path.
+-- `return nil, code, message`; the core adds the line and the path. Paths
+-- name keys and sequence indexes from 1, Lua's own base (JS and shell use 0).
 local M = {}
 
 local error_mt = { __tostring = function(e)
@@ -44,7 +45,8 @@ local max_depth = 32
 local excluded_keys = { null = true, ['true'] = true, ['false'] = true, yes = true, no = true,
   on = true, off = true, y = true, n = true }
 function M.is_key(key)
-  return type(key) == 'string' and key:find('^[%a_$/][%w_$./%-]*$') ~= nil
+  -- Explicit ranges: %a and %w follow the C library locale.
+  return type(key) == 'string' and key:find('^[A-Za-z_$/][A-Za-z0-9_$./%-]*$') ~= nil
     and not excluded_keys[key:lower()]
 end
 local function check_profile(profile)
@@ -144,14 +146,18 @@ local function empty_collection(text)
   end
 end
 
-local function resolve(from_scalar, scalar, line, path, key)
-  if not from_scalar then return scalar end
-  local value, code, message = from_scalar(scalar)
+-- Run a resolver hook: `nil, code, message` gets the line and the path.
+local function run_hook(hook, input, line, path, key)
+  local value, code, message = hook(input)
   if value == nil then
     if type(code) ~= 'string' then error('a resolver returned nil without an error code', 0) end
     fail(code, line, tostring(message), show_path(path, key))
   end
   return value
+end
+local function resolve(from_scalar, scalar, line, path, key)
+  if not from_scalar then return scalar end
+  return run_hook(from_scalar, scalar, line, path, key)
 end
 
 local function lines_of(text)
@@ -198,18 +204,18 @@ local function parse_balanced(text, from_scalar)
       local depth = indent / 2 + 1
       if depth > max_depth then fail('E_DEPTH', line, 'maximum depth is 32') end
       local kind = (body == '-' or body:sub(1, 2) == '- ') and 'seq' or 'map'
-      local skip = false
+      local empty_root = false
       if root == nil then
         if indent > 0 then fail('E_SYNTAX', line, 'root must start at column 1') end
         root = empty_collection(body)
-        if root then root_empty, skip = true, true
+        if root then root_empty, empty_root = true, true
         else
           root = kind == 'map' and M.map() or M.seq()
           stack[0] = { kind = kind, node = root, path = {}, keys = {} }
           top = 0
         end
       elseif root_empty then fail('E_SYNTAX', line, 'content after an empty root') end
-      if not skip then
+      if not empty_root then
         if pending then
           if depth ~= pending.depth + 1 then fail('E_SYNTAX', line, 'expected an indented child collection') end
           local node = kind == 'map' and M.map() or M.seq()
@@ -295,11 +301,7 @@ function M.generate(value, to_scalar, profile)
   if type(to_scalar) ~= 'function' then error('generate requires a to_scalar function', 2) end
   local out, path, ancestors, count = {}, {}, {}, 0
   local function scalar(leaf, line)
-    local text, code, message = to_scalar(leaf)
-    if text == nil then
-      if type(code) ~= 'string' then error('a resolver returned nil without an error code', 0) end
-      fail(code, line, tostring(message), show_path(path))
-    end
+    local text = run_hook(to_scalar, leaf, line, path)
     if not M.is_scalar(text, profile) then
       fail('E_SCALAR', line, 'the resolver wrote an invalid scalar', show_path(path))
     end

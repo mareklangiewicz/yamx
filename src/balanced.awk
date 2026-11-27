@@ -5,8 +5,9 @@ function reject(code, message, at) {
   exit 1
 }
 # One leftmost match finds the last non-space: an attempt at a non-space
-# stops at the next one, so the scan stays linear. A substr loop is quadratic
-# in awks whose substr costs the string length (BusyBox).
+# stops at the next one, so the expected cost is linear (awk does not promise
+# regex costs; measured with gawk, mawk and BusyBox). A substr loop is
+# quadratic in awks whose substr costs the string length (BusyBox).
 function rtrim(text) {
   return match(text, /[^ ] *$/) ? substr(text, 1, RSTART) : ""
 }

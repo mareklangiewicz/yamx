@@ -53,7 +53,7 @@ POSIX shell and standard utilities.
 | Profile | Shell CLI | JavaScript library | Lua library |
 | --- | --- | --- | --- |
 | **M — Minimal** | [`yamx.sh`](dist/minimal/yamx.sh) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/minimal/yamx.sh) · 6,059 B, 172 lines | [`yamx.mjs`](dist/minimal/yamx.mjs) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/minimal/yamx.mjs) · 4,642 B, 107 lines | [`yamx.lua`](dist/minimal/yamx.lua) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/minimal/yamx.lua) · 5,845 B, 149 lines |
-| **B — Balanced** | [`yamx.sh`](dist/balanced/yamx.sh) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.sh) · 12,761 B, 339 lines | [`yamx.mjs`](dist/balanced/yamx.mjs) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.mjs) · 12,038 B, 273 lines | [`yamx.lua`](dist/balanced/yamx.lua) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.lua) · 15,255 B, 360 lines |
+| **B — Balanced** | [`yamx.sh`](dist/balanced/yamx.sh) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.sh) · 12,842 B, 340 lines | [`yamx.mjs`](dist/balanced/yamx.mjs) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.mjs) · 12,038 B, 273 lines | [`yamx.lua`](dist/balanced/yamx.lua) · [download](https://raw.githubusercontent.com/mareklangiewicz/yamx/main/dist/balanced/yamx.lua) · 15,255 B, 360 lines |
 
 Each library is one complete file. The optional JavaScript and Lua CLIs add `cli.mjs` or
 `cli.lua` beside their library and load it: a CLI file alone is incomplete.

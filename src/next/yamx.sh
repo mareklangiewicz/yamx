@@ -10,8 +10,8 @@
 #
 # Parse output is one record per node, in preorder:
 #   depth SEP kind SEP key SEP value
-# Kinds are map, seq and scalar (or a resolver's kinds); a scalar value is its
-# exact source text, quotes included. The value is the last field, so it may
+# Kinds are map, seq and scalar (or a resolver's kinds); under the raw
+# resolver a scalar record's value is the scalar itself, quotes included. The value is the last field, so it may
 # contain SEP. A resolver is an awk file defining from_scalar(s) and
 # to_scalar(kind, value); see yamx__core below for the hook protocol.
 
@@ -113,9 +113,9 @@ yamx__main() (
   # Separate commands preserve od failure status without non-POSIX pipefail.
   od -A n -t u1 -v < "$file" > "$workspace/bytes" || fail_io 'cannot inspect input'
   tab=$(printf '\t')
-  tabs=0
-  [ "$operation" = generate ] && [ "$sep" = "$tab" ] && tabs=1
-  if awk -v tabs="$tabs" '
+  allowtab=0
+  [ "$operation" = generate ] && [ "$sep" = "$tab" ] && allowtab=1
+  if awk -v allowtab="$allowtab" '
     function reject(code, message) {
       print code " line " line ": " message
       failed = 1
@@ -127,7 +127,7 @@ yamx__main() (
         last = $i + 0
         count++
         if (last == 10) line++
-        else if (!(last >= 32 && last <= 126) && !(last == 9 && tabs)) reject("E_CHARACTER", "unsupported byte")
+        else if (!(last >= 32 && last <= 126) && !(last == 9 && allowtab)) reject("E_CHARACTER", "unsupported byte")
       }
     }
     END {
@@ -200,15 +200,17 @@ yamx__core() {
 #   from_scalar(s): returns the record value of scalar s; it may set yamx_kind
 #     (preset to "scalar").
 #   to_scalar(kind, value): returns the scalar to write for a leaf record.
-# Either rejects by setting yamx_code (and yamx_message); the core adds the line.
-function _reject(code, message, at) {
-  print code " line " (at ? at : NR) ": " message > _errors
+# Either rejects by setting yamx_code (and yamx_message); the core adds the
+# line, and on parse the path (keys, and sequence indexes from 0).
+function _reject(code, message, at, path) {
+  print code " line " (at ? at : NR) ": " message (path != "" ? " (at " path ")" : "") > _errors
   _failed = 1
   exit 1
 }
 # One leftmost match finds the last non-space: an attempt at a non-space
-# stops at the next one, so the scan stays linear. A substr loop is quadratic
-# in awks whose substr costs the string length (BusyBox).
+# stops at the next one, so the expected cost is linear (awk does not promise
+# regex costs; measured with gawk, mawk and BusyBox). A substr loop is
+# quadratic in awks whose substr costs the string length (BusyBox).
 function _rtrim(text) {
   return match(text, /[^ ] *$/) ? substr(text, 1, RSTART) : ""
 }
@@ -261,12 +263,29 @@ function _empty(text) {
   if (text ~ /^\[\]( +#.*)?$/) return "seq"
   return ""
 }
-# Record a node: its key for the duplicate sort, and its id and kind by depth.
+# A child's path segment: its key, or its index in the parent sequence.
+function _segment(depth, key) {
+  return _types[depth - 1] == "seq" ? "[" _items[depth - 1] "]" : key
+}
+# The path of a new child at depth, built only for diagnostics.
+function _path(depth, key,    out, d) {
+  out = ""
+  for (d = 1; d < depth; d++) out = out (out != "" && substr(_segs[d], 1, 1) != "[" ? "." : "") _segs[d]
+  key = _segment(depth, key)
+  return out (out != "" && substr(key, 1, 1) != "[" ? "." : "") key
+}
+# Record a node: its key for the duplicate sort, its path segment, and its id
+# and kind by depth.
 function _node(depth, kind, key, source) {
-  if (depth > 0 && _types[depth - 1] == "map") print _ids[depth - 1] "\t" key "\t" source > _keys
+  if (depth > 0) {
+    if (_types[depth - 1] == "map") print _ids[depth - 1] "\t" key "\t" source > _keys
+    _segs[depth] = _segment(depth, key)
+    _items[depth - 1]++
+  }
   _count++
   _ids[depth] = _count
   _types[depth] = kind
+  _items[depth] = 0
   _lastdepth = depth
 }
 function _emit(depth, kind, key, value, source) {
@@ -278,12 +297,12 @@ function _leaf(depth, key, scalar,    value) {
   yamx_code = ""
   yamx_message = ""
   value = from_scalar(scalar)
-  if (yamx_code != "") _reject(yamx_code, yamx_message)
+  if (yamx_code != "") _reject(yamx_code, yamx_message, NR, _path(depth, key))
   _emit(depth, yamx_kind, key, value, NR)
 }
 # Write the saved node once the next depth is known (-1 at the end): it
 # decides whether a collection is empty.
-function _write(nextdepth,    prefix, i, container, empty) {
+function _flushsaved(nextdepth,    prefix, i, container, empty) {
   if (!_saved) return
   container = _savedkind == "map" || _savedkind == "seq"
   empty = container && nextdepth <= _saveddepth
@@ -320,7 +339,7 @@ function _record(depth, kind, key, value,    container, scalar) {
     if (!_isscalar(scalar)) _reject("E_SCALAR", "the resolver wrote an invalid scalar")
   }
   _node(depth, kind, key, NR)
-  _write(depth)
+  _flushsaved(depth)
   _saved = 1
   _saveddepth = depth
   _savedkind = kind
@@ -372,9 +391,9 @@ _profile == "M" {
   _kind = (_body == "-" || substr(_body, 1, 2) == "- ") ? "seq" : "map"
   if (!_count) {
     if (_indent) _reject("E_SYNTAX", "root must start at column 1")
-    _e = _empty(_body)
-    if (_e != "") {
-      _emit(0, _e, "", "", NR)
+    _emptykind = _empty(_body)
+    if (_emptykind != "") {
+      _emit(0, _emptykind, "", "", NR)
       _rootempty = 1
       next
     }
@@ -409,8 +428,8 @@ _profile == "M" {
     _pendingline = NR
     next
   }
-  _e = _empty(_value)
-  if (_e != "") _emit(_depth, _e, _key, "", NR)
+  _emptykind = _empty(_value)
+  if (_emptykind != "") _emit(_depth, _emptykind, _key, "", NR)
   else _leaf(_depth, _key, _lex(_value))
 }
 END {
@@ -418,7 +437,7 @@ END {
     if (_pending) _reject("E_SYNTAX", "missing child collection", _pendingline)
     if (!_count) _reject("E_EMPTY", "expected a collection", 1)
     if (_op == "generate" && _profile == "M" && _count == 1) _reject("E_EMPTY", "expected at least one entry", 1)
-    if (_op == "generate") _write(-1)
+    if (_op == "generate") _flushsaved(-1)
   }
 }
 EOF

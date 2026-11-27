@@ -54,6 +54,9 @@ documentation links and anchors must resolve.
 The gate runs bounded ShellCheck, JavaScript syntax checks, the shared ShellSpec
 contract under dash/Bash/zsh, the JS version of that contract, and Node API/CLI,
 all-byte, interoperability, seeded-generation, and independent YAML checks.
+The next core in `src/next/` (#24) joins every ShellSpec run through
+`spec/next/`, plus its JS API check against the independent YAML reader and
+its Lua API check under each Lua.
 Lua runs the shared specification plus API/CLI checks under Lua 5.1, LuaJIT
 and Lua 5.4; YAMX_LUA selects the runtime in focused test invocations.
 Every target is required; missing tools fail. Independent checks continue after

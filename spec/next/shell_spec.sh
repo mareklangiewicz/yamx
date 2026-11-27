@@ -123,7 +123,7 @@ EOF
       The output should eq "$(printf '%s\n' '0|map||' '1|flag|a|yes' '1|scalar|b|"x"')"
     End
 
-    It 'reports a hook rejection on its input line'
+    It 'reports a hook rejection on its input line, with the path'
       Data
         #|a: yes
         #|# comment
@@ -131,7 +131,23 @@ EOF
       End
       When call with_input validate --resolver "$SHELLSPEC_TMPBASE/flags.awk"
       The status should eq 1
-      The stderr should eq 'E_SPELLING line 3: write no'
+      The stderr should eq 'E_SPELLING line 3: write no (at b)'
+    End
+
+    It 'names nested keys and sequence indexes from 0 in the path, as JS does'
+      Data
+        #|items:
+        #|  - x
+        #|  -
+        #|    -
+        #|      flag: yes
+        #|    -
+        #|      flag: NO
+      End
+      When call with_input parse --resolver "$SHELLSPEC_TMPBASE/flags.awk"
+      The status should eq 1
+      The output should be blank
+      The stderr should eq 'E_SPELLING line 7: write no (at items[1][1].flag)'
     End
 
     It 'writes through to_scalar, still checking every scalar'

@@ -20,11 +20,16 @@ const started = performance.now();
 let records = 0;
 try {
   for (const [command, script] of targets) {
-    for (const shape of ['nested', 'quotes', 'spaces', 'long-key', 'late-duplicate', 'late-invalid']) {
+    for (const shape of ['nested', 'quotes', 'spaces', 'comment', 'long-key', 'late-duplicate', 'late-invalid']) {
       for (const size of sizes) {
         let yaml;
         let nodes;
-        if (shape === 'quotes' || shape === 'long-key' || shape === 'spaces') {
+        if (shape === 'comment') {
+          // Trailing spaces before an inline comment. A quadratic trim (BusyBox
+          // awk substr loops) exceeds the 15 s guard at the full 1 MiB size.
+          yaml = `key: value${' '.repeat(size * 256)}# comment\n`;
+          nodes = '0\tmap\t\t\n1\tstr\tkey\tvalue\n';
+        } else if (shape === 'quotes' || shape === 'long-key' || shape === 'spaces') {
           const key = shape === 'long-key' ? `key_${'x'.repeat(size * 16)}` : 'key';
           const value = shape === 'quotes' ? "a'".repeat(size * 8)
             : shape === 'spaces' ? `a${' '.repeat(size * 32)}b` : 'value';

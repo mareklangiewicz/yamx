@@ -41,7 +41,8 @@ function workload(profile, shape, size) {
     const scalar = shape === 'long-plain' ? `a${'b:c#d|e'.repeat(size * 4)}`
       : shape === 'escapes' ? `"${'\\"\\\\'.repeat(size * 8)}"`
         : shape === 'spaces' ? `a${' '.repeat(size * 32)}b` : 'value';
-    const tail = shape === 'comment' ? `${' '.repeat(size * 16)}# ${'#'.repeat(size * 16)}` : '';
+    // A quadratic trim (BusyBox awk substr loops) exceeds the 15 s guard at the full size.
+    const tail = shape === 'comment' ? `${' '.repeat(size * 256)}# ${'#'.repeat(size * 16)}` : '';
     return { yaml: `${key}: ${scalar}${tail}\n`, records: `0|map||\n1|scalar|${key}|${scalar}\n` };
   }
   // Repeated child keys test mapping identity without growing path strings.
