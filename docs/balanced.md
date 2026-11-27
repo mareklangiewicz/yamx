@@ -156,7 +156,7 @@ transport records, generating YAML when requested. Duplicate checks sort `(mappi
 records, avoiding scans of earlier keys and growing path strings. Quoted
 strings are decoded/encoded by substitutions over a whole line, not repeated
 prefix concatenation. Comment separation uses literal searches; trailing-space
-trimming scans backward once, avoiding unanchored whitespace-regex rescans. JS uses a bounded stack, Maps, arrays, and output joins.
+trimming finds the last non-space with one end-anchored match, avoiding byte loops (quadratic under BusyBox `substr`) and unanchored whitespace rescans. JS uses a bounded stack, Maps, arrays, and output joins.
 Both implementations avoid known quadratic algorithms; sorting and underlying
 runtime/regex/utility behavior qualify complexity claims as in quality.md.
 Temporary storage and output memory scale with data size; this is not a

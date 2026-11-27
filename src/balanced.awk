@@ -4,10 +4,11 @@ function reject(code, message, at) {
   failed = 1
   exit 1
 }
-function rtrim(text,    end) {
-  end = length(text)
-  while (end > 0 && substr(text, end, 1) == " ") end--
-  return substr(text, 1, end)
+# One leftmost match finds the last non-space: an attempt at a non-space
+# stops at the next one, so the scan stays linear. A substr loop is quadratic
+# in awks whose substr costs the string length (BusyBox).
+function rtrim(text) {
+  return match(text, /[^ ] *$/) ? substr(text, 1, RSTART) : ""
 }
 function validkey(key) {
   return key ~ /^[a-z_][a-z0-9_-]*$/ && key != "true" && key != "false" && key != "null"
