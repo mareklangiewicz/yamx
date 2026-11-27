@@ -1,6 +1,6 @@
--- Lua API contract of the next core (#24) and its typed resolver (#25): the
--- untyped view, the per-scalar hook seam, generate checks and native typed
--- values. Run from the repository root:
+-- Lua API contract of the next core (#24), its typed resolver (#25) and JSON
+-- export (#26): the untyped view, the per-scalar hook seam, generate checks
+-- and native values. Run from the repository root:
 --   lua5.1 spec/next/lua_api.lua (also luajit, lua5.4)
 package.path = 'src/next/?.lua;' .. package.path
 local yamx = require('yamx')
@@ -154,5 +154,19 @@ local back = yamx.parse(text, typed.from_scalar)
 same(back, value, 'typed round trip')
 assert(back[3][2][5] == null)
 assert(yamx.generate(back, typed.to_scalar) == text, 'stable after one round')
+
+-- JSON export (#26): format and records are in spec/next/json_spec.sh.
+local json = require('yamx-json')
+assert(json.to_json(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'e', seq() }, { 'q', 'a"\\' } }))
+  == '{\n  "z": 0,\n  "f": 3,\n  "u": null,\n  "e": [],\n  "q": "a\\"\\\\"\n}\n')
+assert(json.to_json(yamx.parse('a: "x"\n')) == '{\n  "a": "\\"x\\""\n}\n', 'raw values are strings')
+assert(json.to_json(map()) == '{}\n' and json.to_json(seq()) == '[]\n')
+fails('E_RANGE', 4, 'v[1]', json.to_json, map({ { 'a', 1 }, { 'v', seq({ 1.5 }) } }))
+fails('E_STRING', 2, 'v', json.to_json, map({ { 'v', 'caf\195\169' } }))
+fails('E_VALUE', 2, 'v', json.to_json, map({ { 'v', {} } }))
+fails('E_DUPLICATE', 3, 'a', json.to_json, map({ { 'a', 1 }, { 'a', 2 } }))
+-- The null that to_json knows is the one require('yamx-typed') shares.
+local doc = yamx.parse('a: null\nb:\n  - 1\n  - true\n', typed.from_scalar)
+assert(json.to_json(doc) == '{\n  "a": null,\n  "b": [\n    1,\n    true\n  ]\n}\n')
 
 print('Next core Lua API contracts passed')

@@ -1,6 +1,7 @@
-// Scaling workloads for the next core (#24) and its typed resolver (#25): many
-// records, long keys and values, escape and space runs, and late failures,
-// for validate, parse and generate in every target. The shell library is sourced; JS and Lua run
+// Scaling workloads for the next core (#24), its typed resolver (#25) and JSON
+// export (#26): many records, long keys and values, escape and space runs, and
+// late failures, for validate, parse and generate in every target, plus json
+// over the flat and nested trees. The shell library is sourced; JS and Lua run
 // through the spec drivers. Each workload is a 15 s hang guard; timing alone
 // is not a complexity proof (docs/quality.md).
 import { spawnSync } from 'node:child_process';
@@ -14,15 +15,15 @@ const directory = mkdtempSync(join(tmpdir(), 'yamx-next-benchmark-'));
 const input = join(directory, 'input');
 const full = process.argv.includes('--full');
 const sizes = full ? [250, 1000, 4000] : [100, 400, 1600];
-const library = '. ./src/next/yamx.sh && operation=$1 && shift && "yamx_$operation" "$@"';
+const library = '. ./src/next/yamx.sh && . ./src/next/yamx-json.sh && operation=$1 && shift && "yamx_$operation" "$@"';
 // Shapes named typed-* run with the typed resolver, all others with raw.
 const shellResolver = (shape, operation) => shape.startsWith('typed-') ? ['--resolver', 'src/next/yamx-typed.awk']
   : operation === 'generate' ? ['--resolver', 'raw'] : [];
 const driverResolver = shape => shape.startsWith('typed-') ? ['--resolver', 'typed'] : [];
 const targets = [
   ...['dash', 'bash', 'zsh'].map(shell => ({ name: shell,
-    args: (profile, operation, shape) => [shell, ['-c', library, 'sh', operation, '--profile', profile,
-      ...shellResolver(shape, operation), input]] })),
+    args: (profile, operation, shape) => [shell, ['-c', library, 'sh', operation,
+      ...(operation === 'json' ? [] : ['--profile', profile, ...shellResolver(shape, operation)]), input]] })),
   { name: 'node', args: (profile, operation, shape) => [process.execPath,
     ['spec/next/driver.mjs', '--profile', profile, ...driverResolver(shape), operation, input]] },
   ...['lua5.1', 'luajit', 'lua5.4'].map(lua => ({ name: lua, args: (profile, operation, shape) => [lua,
@@ -79,11 +80,12 @@ try {
   for (const target of targets) for (const profile of ['B', 'M']) for (const shape of shapes[profile]) {
     for (const size of sizes) {
       const { yaml, records } = workload(profile, shape, size);
-      for (const operation of ['validate', 'parse', 'generate']) {
+      for (const operation of ['validate', 'parse', 'generate', 'json']) {
+        if (operation === 'json' && !['nested', 'many'].includes(shape)) continue;
         // A JS Map cannot hold the duplicate, so the driver has nothing to reject.
         if (target.name === 'node' && shape === 'late-duplicate' && operation === 'generate') continue;
         if (!measured(target, shape, operation)) continue;
-        const text = operation === 'generate' ? records : yaml;
+        const text = operation === 'generate' || operation === 'json' ? records : yaml;
         writeFileSync(input, text);
         const samples = [];
         for (let sample = 0; sample < (full ? 3 : 1); sample++) {

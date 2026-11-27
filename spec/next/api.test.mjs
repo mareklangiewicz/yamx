@@ -1,11 +1,12 @@
-// JS API contract of the next core (#24) and its typed resolver (#25): the
-// untyped view, the per-scalar hook seam, generate checks, native typed
-// values, and both checked against independent YAML 1.1 and 1.2 readers.
+// JS API contract of the next core (#24), its typed resolver (#25) and JSON
+// export (#26): the untyped view, the per-scalar hook seam, generate checks,
+// native typed values, YAML 1.1 and 1.2 readers, and JSON.stringify.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as yamlParse } from 'yaml';
 import { parse, validate, generate, raw, reject, isScalar, isKey, YamxError } from '../../src/next/yamx.mjs';
 import * as typed from '../../src/next/yamx-typed.mjs';
+import { toJSON } from '../../src/next/yamx-json.mjs';
 
 const fails = (run, code, line, path) => assert.throws(run, error => error instanceof YamxError
   && error.code === code && error.line === line && (path === undefined || error.path === path)
@@ -266,5 +267,47 @@ test('the readers agree on the typed spec documents, including M', () => {
     const value = bigints(parse(text, typed.fromScalar, text.startsWith('name') ? 'M' : 'B'));
     assert.deepEqual(yaml12(text), value, text);
     assert.deepEqual(yaml11(text), value, text);
+  }
+});
+
+// JSON export (#26): format and records are in spec/next/json_spec.sh; these
+// are the native JS values.
+test('toJSON writes -0 as 0 and rejects what typed rejects, with the node number and path', () => {
+  assert.equal(toJSON(new Map([['z', -0]])), '{\n  "z": 0\n}\n');
+  assert.equal(toJSON([]), '[]\n');
+  fails(() => toJSON(new Map([['a', 1], ['v', [1.5]]])), 'E_RANGE', 4, 'v[0]');
+  fails(() => toJSON(new Map([['v', 'café']])), 'E_STRING', 2, 'v');
+  fails(() => toJSON(new Map([['v', undefined]])), 'E_VALUE', 2, 'v');
+  fails(() => toJSON(new Map([['a b', 1]])), 'E_KEY', 2, 'a b');
+  fails(() => toJSON('x'), 'E_SYNTAX', 1);
+  const cycle = [];
+  cycle.push(cycle);
+  fails(() => toJSON(cycle), 'E_SYNTAX', 2, '[0]');
+});
+
+test('toJSON exports raw values as strings with their quotes', () => {
+  assert.equal(toJSON(parse('a: "x"\nb: yes\n')), '{\n  "a": "\\"x\\"",\n  "b": "yes"\n}\n');
+});
+
+// Independent check: JSON.stringify of the same seeded values as plain
+// objects. YAMX keys never look like array indexes, so object key order is
+// insertion order, and __proto__ is an own property through fromEntries.
+const plain = value => value instanceof Map ? Object.fromEntries([...value].map(([k, v]) => [k, plain(v)]))
+  : Array.isArray(value) ? value.map(plain) : value;
+test('seeded typed trees export exactly as JSON.stringify writes them', () => {
+  const next = random(26);
+  const pick = list => list[Math.floor(next() * list.length)];
+  const leaf = () => pick([null, true, false, 0, -0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x y', '{}']);
+  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1']);
+  const tree = depth => {
+    if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
+    if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
+    const map = new Map();
+    for (let i = Math.floor(next() * 4); i > 0; i--) map.set(key(), tree(depth + 1));
+    return map;
+  };
+  for (let round = 0; round < 300; round++) {
+    const value = tree(0);
+    assert.equal(toJSON(value), `${JSON.stringify(plain(value), null, 2)}\n`);
   }
 });

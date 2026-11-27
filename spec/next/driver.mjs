@@ -1,11 +1,13 @@
 // Test harness only (the CLIs come with #27): drives src/next/yamx.mjs with
 // the shell library's operations, so one ShellSpec suite covers all three
 // languages. Records use the default `|` separator; typed values become the
-// shell typed resolver's records (str, int, bool and null).
-//   node spec/next/driver.mjs [--profile M|B] [--resolver typed] validate|parse|generate FILE
+// shell typed resolver's records (str, int, bool and null). json reads
+// records of every kind, as yamx_json does.
+//   node spec/next/driver.mjs [--profile M|B] [--resolver typed] validate|parse|generate|json FILE
 import { readFileSync } from 'node:fs';
 import { parse, validate, generate, raw, YamxError } from '../../src/next/yamx.mjs';
 import * as typed from '../../src/next/yamx-typed.mjs';
+import { toJSON } from '../../src/next/yamx-json.mjs';
 
 const args = process.argv.slice(2);
 const options = { '--profile': 'B', '--resolver': 'raw' };
@@ -18,15 +20,11 @@ const text = readFileSync(file, 'latin1');
 
 const leafKind = value => resolver === raw ? 'scalar'
   : value === null ? 'null' : { string: 'str', number: 'int', boolean: 'bool' }[typeof value];
-// Typed leaf records as JS values; other kinds become objects, which both
-// resolvers reject.
-function leaf(kind, text) {
-  if (kind === (resolver === raw ? 'scalar' : 'str')) return text;
-  if (resolver === typed && kind === 'int') return Number(text);
-  if (resolver === typed && kind === 'bool') return text === 'true';
-  if (resolver === typed && kind === 'null') return null;
-  return { kind, value: text };
-}
+// Leaf records as JS values. Kinds the operation does not read become
+// objects, which every resolver and toJSON reject.
+const decoders = { scalar: text => text, str: text => text, int: Number, bool: text => text === 'true', null: () => null };
+const kinds = operation === 'json' ? Object.keys(decoders) : resolver === raw ? ['scalar'] : ['str', 'int', 'bool', 'null'];
+const leaf = (kind, text) => kinds.includes(kind) ? decoders[kind](text) : { kind, value: text };
 function records(root) {
   const out = [];
   (function visit(node, depth, key) {
@@ -63,6 +61,7 @@ function tree(text) {
 try {
   if (operation === 'validate') validate(text, fromScalar, profile);
   else if (operation === 'parse') process.stdout.write(records(parse(text, fromScalar, profile)));
+  else if (operation === 'json') process.stdout.write(toJSON(tree(text)));
   else if (operation === 'generate') process.stdout.write(generate(tree(text), resolver.toScalar, profile));
   else throw new Error(`unknown operation: ${operation}`);
 } catch (error) {

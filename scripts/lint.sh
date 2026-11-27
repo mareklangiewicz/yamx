@@ -18,7 +18,7 @@ fi
 (
   ulimit -d 524288
   ulimit -t 30
-  timeout 30 "$lint" -s sh src/yamx.sh src/next/yamx.sh dist/minimal/yamx.sh dist/balanced/yamx.sh scripts/*.sh hooks/*
+  timeout 30 "$lint" -s sh src/yamx.sh src/next/yamx.sh src/next/yamx-json.sh dist/minimal/yamx.sh dist/balanced/yamx.sh scripts/*.sh hooks/*
 )
 for file in dist/minimal/*.mjs dist/balanced/*.mjs src/*.mjs src/next/*.mjs scripts/*.mjs spec/*.mjs spec/next/*.mjs test/*.mjs site/*.mjs site/layouts/*.mjs; do
   node --check "$file"

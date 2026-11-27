@@ -74,15 +74,9 @@ yamx__main() (
     if [ ! -f "$file" ] || [ ! -r "$file" ]; then io_error 'expected a readable regular file or -'; fi
   fi
 
-  # mkdir is the atomic ownership check; umask protects every intermediate file.
+  # umask protects every intermediate file.
   umask 077
-  attempt=0
-  while :; do
-    workspace=${TMPDIR:-/tmp}/yamx.$$.$attempt
-    if mkdir "$workspace" 2>/dev/null; then break; fi
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 10 ] || io_error 'cannot create temporary directory'
-  done
+  workspace=$(yamx__workspace) || io_error 'cannot create temporary directory'
   # Every exit below goes through finish, so cleanup never depends on how a
   # shell runs EXIT traps inside functions (zsh runs them when the function
   # returns). Signals still clean up.
@@ -176,6 +170,17 @@ yamx__main() (
     cat "$workspace/output" || fail_io 'cannot write output'
   fi
   finish 0
+)
+
+# Create a private directory and print its path; mkdir is the atomic
+# ownership check. Callers set umask 077 first. Shared with yamx-json.sh.
+yamx__workspace() (
+  attempt=0
+  while ! mkdir "${TMPDIR:-/tmp}/yamx.$$.$attempt" 2>/dev/null; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 10 ] || exit 1
+  done
+  printf '%s\n' "${TMPDIR:-/tmp}/yamx.$$.$attempt"
 )
 
 # The built-in raw resolver: scalars are their own values, and only scalar

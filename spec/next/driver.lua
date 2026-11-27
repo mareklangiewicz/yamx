@@ -2,10 +2,12 @@
 -- the shell library's operations, so one ShellSpec suite covers all three
 -- languages. Records use the default `|` separator; typed values become the
 -- shell typed resolver's records (str, int, bool and null).
---   lua spec/next/driver.lua [--profile M|B] [--resolver typed] validate|parse|generate FILE
+-- json reads records of every kind, as yamx_json does.
+--   lua spec/next/driver.lua [--profile M|B] [--resolver typed] validate|parse|generate|json FILE
 package.path = 'src/next/?.lua;' .. package.path
 local yamx = require('yamx')
 local typed = require('yamx-typed')
+local json = require('yamx-json')
 
 local options, i = { ['--profile'] = 'B', ['--resolver'] = 'raw' }, 1
 while options[arg[i]] do options[arg[i]], i = arg[i + 1], i + 2 end
@@ -41,8 +43,13 @@ local function records(root)
   return table.concat(out)
 end
 -- Well-formed records only; record-level checks are the shell library's.
--- Leaf kinds other than the resolver's own become untagged tables, which both
--- resolvers reject.
+-- Leaf kinds the operation does not read become untagged tables, which every
+-- resolver and to_json reject.
+local decoders = { scalar = tostring, str = tostring, int = tonumber,
+  bool = function(text) return text == 'true' end, null = function() return typed.null end }
+local kinds = {}
+for _, kind in ipairs(operation == 'json' and { 'scalar', 'str', 'int', 'bool', 'null' }
+  or resolver == yamx.raw and { 'scalar' } or { 'str', 'int', 'bool', 'null' }) do kinds[kind] = true end
 local function tree(records)
   local stack = {}
   for record in records:gmatch('([^\n]*)\n') do
@@ -51,10 +58,7 @@ local function tree(records)
     local node
     if kind == 'map' then node = yamx.map()
     elseif kind == 'seq' then node = yamx.seq()
-    elseif kind == plain then node = rest
-    elseif resolver == typed and kind == 'int' then node = tonumber(rest)
-    elseif resolver == typed and kind == 'bool' then node = rest == 'true'
-    elseif resolver == typed and kind == 'null' then node = typed.null
+    elseif kinds[kind] then node = decoders[kind](rest)
     else node = { kind = kind, value = rest } end
     if depth > 0 then
       local parent = stack[depth - 1]
@@ -68,6 +72,7 @@ end
 local ok, result = pcall(function()
   if operation == 'validate' then return yamx.validate(text, from_scalar, profile) end
   if operation == 'parse' then return io.write(records(yamx.parse(text, from_scalar, profile))) end
+  if operation == 'json' then return io.write(json.to_json(tree(text))) end
   if operation == 'generate' then return io.write(yamx.generate(tree(text), resolver.to_scalar, profile)) end
   error('unknown operation: ' .. tostring(operation))
 end)
