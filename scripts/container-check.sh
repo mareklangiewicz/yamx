@@ -30,6 +30,7 @@ case "${1:-}" in
     node scripts/benchmark.mjs --full --distribution >> /out/benchmark.jsonl
     node scripts/benchmark-balanced.mjs --full >> /out/benchmark.jsonl
     node scripts/benchmark-balanced.mjs --full --distribution >> /out/benchmark.jsonl
+    node scripts/benchmark-next.mjs --full >> /out/benchmark.jsonl
     exit 0
     ;;
   '') ;;

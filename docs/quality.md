@@ -131,7 +131,9 @@ and resource use separately.
 
 Shell runtime dependencies are POSIX od, awk, sort, cat, mkdir, and rm. Private
 temporary storage replaces potentially quadratic in-memory shell operations.
-POSIX awk decodes individual records; key uniqueness uses sorting rather than
+Awk string costs vary: BusyBox `substr` costs the string length, so a
+byte-at-a-time loop over a long run is quadratic there; trim with one anchored
+`match` instead. POSIX awk decodes individual records; key uniqueness uses sorting rather than
 an awk hash table. This is an independent shell/POSIX implementation, not a
 wrapper around the JavaScript parser. Input must remain stable while processing.
 Temporary disk use scales with input and output; this is not a streaming API.
@@ -201,7 +203,8 @@ marked with `distribution: true` in the JSONL.
 
 Scaling workloads exercise increasing record counts, long keys/values, duplicates,
 and invalid bytes near EOF across all operations and required shells plus JS.
-Both M and B have separate workload drivers. Full runs record three samples
+Both M and B have separate workload drivers, and `scripts/benchmark-next.mjs`
+covers the next core in `src/next/` (#24). Full runs record three samples
 and report the median as JSONL. A workload gets
 15 seconds and each profile's measurement driver gets four minutes. CI preserves the
 measurements as an artifact. These generous hang guards are gates; relative

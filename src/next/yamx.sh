@@ -206,11 +206,11 @@ function _reject(code, message, at) {
   _failed = 1
   exit 1
 }
-# Scan bytes once from the end; unanchored whitespace regexes rescan long runs.
-function _rtrim(text,    last) {
-  last = length(text)
-  while (last > 0 && substr(text, last, 1) == " ") last--
-  return substr(text, 1, last)
+# One leftmost match finds the last non-space: an attempt at a non-space
+# stops at the next one, so the scan stays linear. A substr loop is quadratic
+# in awks whose substr costs the string length (BusyBox).
+function _rtrim(text) {
+  return match(text, /[^ ] *$/) ? substr(text, 1, RSTART) : ""
 }
 function _ltrim(text) {
   sub(/^ +/, "", text)
