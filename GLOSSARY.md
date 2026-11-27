@@ -28,29 +28,35 @@ noted where ours differs.
 One piece of a document's tree: a scalar, a sequence or a mapping.
 
 **Scalar**:
-A node holding one piece of text rather than other nodes.
+A node holding one piece of text rather than other nodes. In the untyped view
+a scalar is its exact source text, including any quotes and escapes, for
+example `true` or `"a\n"`; YAML's "double-quoted scalar" likewise includes
+its quotes.
+_Avoid_: token, scalar token, raw value, untyped string
+
+**Value**:
+What a resolver turns a scalar into, such as a string, a boolean, an integer
+or null. Never call a value a scalar.
 
 **Scalar style**:
 How a scalar is written: plain (bare) or double-quoted. YAML's single-quoted,
 literal and folded styles are unsupported constructs.
 
-**Scalar token**:
-The exact source text of a scalar, including any quotes and escapes, for
-example `true` or `"a\n"`. A scalar that no resolver has interpreted is its
-scalar token.
-_Avoid_: raw value, untyped string
+**Key**:
+A mapping key. Keys are plain strings fixed by the core parser and never go
+through a resolver; they are never quoted.
 
 **Core parser**:
 The part of an implementation that accepts a profile's structure and finds
-scalar tokens, without giving scalars any meaning.
+scalars, without giving scalars any meaning.
 
 **Resolver**:
-An optional add-on that turns scalar tokens into values and values back into
-scalar tokens. YAML calls this a schema performing tag resolution.
+An optional add-on that turns scalars into values and values back into
+scalars. YAML calls this a schema performing tag resolution.
 _Avoid_: schema, type system
 
 **Raw resolver**:
-The resolver whose values are the scalar tokens themselves.
+The resolver whose values are the scalars themselves.
 
 **Typed resolver**:
 The resolver that accepts only spellings that common YAML 1.1 and 1.2 readers
