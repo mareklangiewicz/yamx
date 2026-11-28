@@ -8,7 +8,7 @@
 // - generate reads records; json reads a document. Both require --resolver.
 // A PATH (any value containing /) is an ES module exporting fromScalar and
 // toScalar; its values must be what typed records hold.
-// Exit status: 0 success, 1 invalid data, 2 usage or I/O error.
+// Exit status: 0 success, 1 invalid data, 2 usage, I/O or resolver failure.
 import { readFileSync, statSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -163,9 +163,9 @@ try {
   else if (operation === 'json') output = toJSON(parse(text, fromScalar, profile));
   else output = generate(readRecords(text, isRaw), resolver.toScalar, profile);
 } catch (error) {
-  if (!(error instanceof YamxError)) throw error;
-  console.error(error.message);
-  process.exit(1);
+  // Anything but a document error is a failure, such as a crashing resolver.
+  console.error(error instanceof YamxError ? error.message : `E_IO: ${error?.stack ?? error}`);
+  process.exit(error instanceof YamxError ? 1 : 2);
 }
 // Synchronous writes make output errors part of the exit status; nothing is
 // written before the whole input has been checked.

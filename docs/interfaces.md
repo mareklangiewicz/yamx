@@ -143,7 +143,8 @@ lua yamx-cli.lua  ...
 
 ## Diagnostics
 
-Exit 0 is success, 1 invalid data, 2 usage or I/O failure (`E_IO: ...`).
+Exit 0 is success, 1 invalid data, 2 usage, I/O or resolver failure
+(`E_IO: ...`), such as a resolver that crashes.
 Invalid data never publishes partial output; a failing output device may.
 Invalid-data diagnostics start with `CODE line N:`. Parse lines are physical
 input lines, comments included; generate errors use preorder node numbers,

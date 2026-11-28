@@ -9,7 +9,7 @@
 -- - generate reads records; json reads a document. Both require --resolver.
 -- A PATH (any value containing /) is a Lua file returning a table with
 -- from_scalar and to_scalar; its values must be what typed records hold.
--- Exit status: 0 success, 1 invalid data, 2 usage or I/O error.
+-- Exit status: 0 success, 1 invalid data, 2 usage, I/O or resolver failure.
 -- The files load each other with require only, so they share one typed.null.
 local directory = arg[0]:match('^(.*/)') or './'
 package.path = directory .. '?.lua;' .. package.path
@@ -208,8 +208,8 @@ local ok, result = pcall(function()
   return yamx.generate(read_records(text), resolver.to_scalar, profile)
 end)
 if not ok then
-  -- Anything that is not a document error is a bug, and keeps its traceback.
-  if type(result) ~= 'table' or not result.code then error(result, 0) end
+  -- Anything but a document error is a failure, such as a crashing resolver.
+  if type(result) ~= 'table' or not result.code then io_error(tostring(result)) end
   io.stderr:write(tostring(result), '\n')
   os.exit(1)
 end

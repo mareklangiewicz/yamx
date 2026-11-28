@@ -154,6 +154,23 @@ RESOLVER
         The output should eq 'v: 1.0'
       End
 
+      It 'reports a failing resolver with exit 2 and no output'
+        broken_path() {
+          case ${YAMX_IMPL:-shell} in
+            js) printf 'export function fromScalar() { throw new Error("boom"); }\nexport function toScalar(v) { return v; }\n' \
+              > "$SHELLSPEC_TMPBASE/broken.mjs" && echo "$SHELLSPEC_TMPBASE/broken.mjs" ;;
+            lua) printf 'return { from_scalar = function() error("boom") end, to_scalar = tostring }\n' \
+              > "$SHELLSPEC_TMPBASE/broken.lua" && echo "$SHELLSPEC_TMPBASE/broken.lua" ;;
+            *) printf 'function from_scalar(s) {\n' > "$SHELLSPEC_TMPBASE/broken.awk" && echo "$SHELLSPEC_TMPBASE/broken.awk" ;;
+          esac
+        }
+        Data 'a: x'
+        When call cli_input parse --resolver "$(broken_path)"
+        The status should eq 2
+        The output should be blank
+        The stderr should include 'E_IO'
+      End
+
       It 'reports a missing resolver file as an I/O error'
         Data 'a: x'
         When call cli_input parse --resolver ./missing-resolver
