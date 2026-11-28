@@ -1,7 +1,8 @@
 // YAMX CLI (#21) over the core and add-ons beside this file, for Node 24+:
-//   node yamx-cli.mjs [--profile M|B] [--resolver raw|typed|PATH] [--sep C] validate|parse|generate|json FILE|-
+//   node yamx-cli.mjs [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-
 // The same flags and records as yamx-cli.sh and yamx-cli.lua. Records are
-// `depth SEP kind SEP key SEP value`, in preorder, with the value last.
+// `depth SEP kind SEP key SEP value RS`, in preorder, with the value last;
+// RS is LF by default.
 // - parse without a resolver prints raw `scalar` records; typed and a user
 //   resolver print str, int, bool and null records.
 // - validate with a resolver also resolves every scalar.
@@ -17,19 +18,22 @@ import * as typed from './yamx-typed.mjs';
 import { toJSON } from './yamx-json.mjs';
 
 const usage = message => {
-  console.error('usage: node yamx-cli.mjs [--profile M|B] [--resolver raw|typed|PATH] [--sep C] validate|parse|generate|json FILE|-');
+  console.error('usage: node yamx-cli.mjs [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-');
   if (message) console.error(message);
   process.exit(2);
 };
 const args = process.argv.slice(2);
-const options = { '--profile': 'B', '--resolver': undefined, '--sep': '|' };
+const options = { '--profile': 'B', '--resolver': undefined, '--sep': '|', '--rs': '\n' };
 while (args.length > 2 && Object.hasOwn(options, args[0])) options[args.shift()] = args.shift();
 const [operation, file, ...extra] = args;
-const { '--profile': profile, '--resolver': resolverName, '--sep': sep } = options;
+const { '--profile': profile, '--resolver': resolverName, '--sep': sep, '--rs': rs } = options;
 if (!file || extra.length || !['validate', 'parse', 'generate', 'json'].includes(operation)) usage();
 if (!['M', 'B'].includes(profile)) usage(`unknown profile: ${profile}`);
-// TAB, or one printable character that can never occur in a depth, kind or key.
+// TAB, or one printable character that can never occur in a depth, kind or
+// plain key; a quoted key holding it is E_RECORD (#22).
 if (sep !== '\t' && (!/^[!-~]$/.test(sep) || /[A-Za-z0-9_$./-]/.test(sep))) usage('unsupported separator');
+// LF, or a C0 control byte that no value can hold: not NUL, TAB or CR (#22).
+if (!/^[\x01-\x08\x0a-\x0c\x0e-\x1f]$/.test(rs)) usage('unsupported record terminator');
 if ((operation === 'generate' || operation === 'json') && resolverName === undefined)
   usage(`${operation} requires --resolver`);
 if (resolverName !== undefined && !['raw', 'typed'].includes(resolverName) && !resolverName.includes('/'))
@@ -79,13 +83,14 @@ function leaf(kind, text, line, isRaw) {
 // core's generate then numbers nodes in preorder, which equals record lines.
 function readRecords(text, isRaw) {
   if (!text) fail('E_EMPTY', 1, 'expected a collection');
-  // Records follow the document character rule (#22).
-  const lineAt = index => text.slice(0, index).split('\n').length;
-  const bad = unsupportedCharacter(text, true, profile);
+  // Records follow the document character rule (#22); the terminator counts
+  // as the LF it replaces, and under another terminator LF is value text.
+  const lineAt = index => text.slice(0, index).split(rs).length;
+  const bad = unsupportedCharacter(rs === '\n' ? text : text.replaceAll(rs, '\n'), true, profile);
   if (bad >= 0) fail('E_CHARACTER', lineAt(bad), 'unsupported character');
-  if (!text.endsWith('\n')) fail('E_NEWLINE', lineAt(text.length), 'expected a final LF');
+  if (!text.endsWith(rs)) fail('E_NEWLINE', lineAt(text.length), 'expected a final record terminator');
   const stack = [];
-  const records = text.slice(0, -1).split('\n');
+  const records = text.slice(0, -1).split(rs);
   for (let index = 0; index < records.length; index++) {
     const line = index + 1;
     const fields = [];
@@ -127,14 +132,28 @@ function readRecords(text, isRaw) {
   return stack[0];
 }
 
-// Parse results as records; values are what typed records hold.
-function writeRecords(root, isRaw) {
+// The input line of the nth node after the root: each comes from one
+// content line, in order (blank and comment lines hold no node).
+function nodeLine(text, n) {
+  const lines = text.split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const body = lines[index].trim();
+    if (body && body[0] !== '#' && !--n) return index + 1;
+  }
+  return lines.length;
+}
+// Parse results as records; values are what typed records hold. Only a
+// quoted key can hold the separator, which would split the record (#22).
+function writeRecords(root, isRaw, text) {
   const out = [];
+  let count = 0;
   (function visit(node, depth, key) {
+    if (depth && key.includes(sep)) fail('E_RECORD', nodeLine(text, count), 'a key holds the --sep byte; choose another --sep');
+    count++;
     const kind = node instanceof Map ? 'map' : Array.isArray(node) ? 'seq'
       : isRaw ? 'scalar' : node === null ? 'null' : { string: 'str', number: 'int', boolean: 'bool' }[typeof node];
     const value = kind === 'map' || kind === 'seq' || kind === 'null' ? '' : String(node);
-    out.push(`${depth}${sep}${kind}${sep}${key}${sep}${value}\n`);
+    out.push(`${depth}${sep}${kind}${sep}${key}${sep}${value}${rs}`);
     if (kind === 'map') for (const [k, child] of node) visit(child, depth + 1, k);
     if (kind === 'seq') for (const child of node) visit(child, depth + 1, '');
   })(root, 0, '');
@@ -143,13 +162,13 @@ function writeRecords(root, isRaw) {
 
 const resolver = await loadResolver(resolverName);
 const isRaw = resolver === raw;
-// Raw parse needs no hook: the untyped view is the raw values. Records end
-// with LF, so parse refuses a value holding one; the hook rejection gets the
-// input line and the path (#22).
+// Raw parse needs no hook: the untyped view is the raw values. Records ending
+// with LF cannot hold a value with LF, so parse refuses one; the hook
+// rejection gets the input line and the path (#22).
 const recordValue = value => typeof value === 'string' && value.includes('\n')
-  ? reject('E_RECORD', 'a record cannot hold a value with LF') : value;
+  ? reject('E_RECORD', 'a value holds LF; choose another --rs') : value;
 const fromScalar = isRaw ? undefined
-  : operation === 'parse' ? scalar => recordValue(resolver.fromScalar(scalar)) : resolver.fromScalar;
+  : operation === 'parse' && rs === '\n' ? scalar => recordValue(resolver.fromScalar(scalar)) : resolver.fromScalar;
 // Index of the first ill-formed UTF-8 sequence (Unicode table 3-7), or -1.
 // Overlong forms, surrogates and code points above U+10FFFF are ill-formed.
 function malformedAt(bytes) {
@@ -185,7 +204,7 @@ text = decode(text);
 let output = '';
 try {
   if (operation === 'validate') validate(text, fromScalar, profile);
-  else if (operation === 'parse') output = writeRecords(parse(text, fromScalar, profile), isRaw);
+  else if (operation === 'parse') output = writeRecords(parse(text, fromScalar, profile), isRaw, text);
   else if (operation === 'json') output = toJSON(parse(text, fromScalar, profile));
   else output = generate(readRecords(text, isRaw), resolver.toScalar, profile);
 } catch (error) {

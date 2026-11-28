@@ -37,6 +37,44 @@ Describe 'Shell library (#24)'
       The output should eq "$(printf '%s\n' 'items:' '  - x')"
     End
 
+    Describe 'record terminators (#22)'
+      rs_byte() { printf '\036'; }
+      It 'parses with --rs, and yamx_json exports the records under the same --rs'
+        rs_json() {
+          printf '%s\n' 'v: "a\nb"' '"k|x": 1' | yamx parse --sep "$(printf '\t')" --rs "$(rs_byte)" \
+            --resolver "${YAMX_DIR:-src}/yamx-typed.awk" - > "$SHELLSPEC_TMPBASE/rs-records" &&
+            yamx json --sep "$(printf '\t')" --rs "$(rs_byte)" "$SHELLSPEC_TMPBASE/rs-records"
+        }
+        When call rs_json
+        The status should be success
+        The output should eq "$(printf '%s\n' '{' '  "v": "a\nb",' '  "k|x": 1' '}')"
+      End
+
+      It 'refuses an LF value under the default terminator in the library too'
+        Data
+          #|v: "a\nb"
+        End
+        When call with_input parse --resolver "${YAMX_DIR:-src}/yamx-typed.awk"
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_RECORD line 1:'
+      End
+
+      It 'refuses a terminator other than LF or a C0 control in yamx_json'
+        When call yamx json --rs ';' -
+        The status should eq 2
+        The output should be blank
+        The stderr should include 'unsupported record terminator'
+      End
+
+      It 'reads LF-terminated records in yamx_json by default'
+        Data printf '0|map||\n1|str|v|a\tb\n'
+        When call with_input json
+        The status should be success
+        The output should eq "$(printf '%s\n' '{' '  "v": "a\tb"' '}')"
+      End
+    End
+
     It 'carries TAB inside records separated by something else, leaving a raw scalar to the scalar check (#22)'
       Data printf '0|map||\n1|scalar|a|x\ty\n'
       When call with_input generate --resolver raw

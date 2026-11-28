@@ -32,7 +32,7 @@ const mutations = [
   ['shell duplicate keys', 'src/yamx.sh', '$1 == parent && $2 == previous {', '$1 == parent && 0 {', ['core_spec.sh'], ['M', 'B']],
   ['shell map scopes', 'src/yamx.sh', 'print _ids[depth - 1] "\\t" key', 'print 0 "\\t" key', ['cli_spec.sh'], ['B']],
   ['shell NUL acceptance', 'src/yamx.sh', 'else if ((last >= 32 && last <= 126) ||', 'else if ((last == 0 || (last >= 32 && last <= 126)) ||', ['core_spec.sh'], ['B']],
-  ['shell partial output', 'src/yamx.sh', 'od -A n -t u1', 'printf "leak\\n"; od -A n -t u1', ['core_spec.sh'], ['M', 'B']],
+  ['shell partial output', 'src/yamx.sh', 'od -A n -t u1 -v <', 'printf "leak\\n"; od -A n -t u1 -v <', ['core_spec.sh'], ['M', 'B']],
   ['shell wrong error line', 'src/yamx.sh', 'BEGIN { line = 1 }', 'BEGIN { line = 2 }', ['core_spec.sh'], ['B']],
   ['shell depth limit', 'src/yamx.sh', 'if (_depth > 32)', 'if (0)', ['core_spec.sh'], ['B']],
   ['shell comment trim', 'src/yamx.sh', '_rtrim(substr(value, 1, hash - 1))', 'substr(value, 1, hash - 1)', ['core_spec.sh'], ['B']],
@@ -62,7 +62,7 @@ const mutations = [
   ['Lua typed null', 'src/yamx-typed.lua', 'local words = { null = M.null,', 'local words = { null = false,', ['typed_spec.sh'], ['B']],
   ['Lua typed safe range', 'src/yamx-typed.lua', 'return #digits < 16 or', 'return #digits < 17 or', ['typed_spec.sh'], ['B']],
   ['Lua JSON separators', 'src/yamx-json.lua', "i < #value and ',\\n' or '\\n'", "'\\n'", ['json_spec.sh'], ['B']],
-  ['Lua CLI TAB and CR records', 'src/yamx-cli.lua', 'yamx.unsupported_byte(text, true, profile)', 'yamx.unsupported_byte(text, false, profile)', ['cli_spec.sh'], ['B']],
+  ['Lua CLI TAB and CR records', 'src/yamx-cli.lua', "yamx.unsupported_byte(checked, true, profile)", "yamx.unsupported_byte(checked, false, profile)", ['cli_spec.sh'], ['B']],
 ].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));
 
 const implementation = file => file.endsWith('.mjs') ? 'js' : file.endsWith('.lua') ? 'lua' : 'shell';
