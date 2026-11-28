@@ -1,0 +1,103 @@
+# Typed resolver and JSON export
+
+The core parser gives each scalar no meaning (see [B](balanced.md#scalars)). The
+**typed resolver** (`yamx-typed.awk`, `yamx-typed.mjs`, `yamx-typed.lua`)
+turns scalars into strings, integers, booleans and null. It accepts only the
+spellings that common YAML 1.1 and 1.2 readers all read the same way, and
+rejects every other spelling, so a typed document means the same thing to
+yaml.v2-style 1.1 loaders and to 1.2 Core readers. The gate checks that claim
+against independent YAML 1.1 and 1.2 readers.
+
+## Reading
+
+| Scalar | Value | Otherwise |
+| --- | --- | --- |
+| plain `null`, `true`, `false` (lowercase only) | null, booleans | other case forms are `E_SPELLING` |
+| plain `0` or `-?[1-9][0-9]*` within ±(2^53−1) | integer | beyond the range, and `-0`, are `E_RANGE` |
+| plain text starting with `[A-Za-z_/]` | that string | the nine excluded words below are `E_SPELLING` |
+| double-quoted, with only `\"` and `\\` as escapes | the decoded string | any other escape is `E_ESCAPE` |
+| any other plain spelling | — | `E_SPELLING`: double-quote it |
+
+The excluded words, in any case form, are `null`, `true`, `false`, `yes`,
+`no`, `on`, `off`, `y` and `n`: YAML 1.1 reads them as booleans or null. So
+`NO`, `Yes` and `True` are rejected, and `"no"` is the string `no`. Floats
+(`9.3`), signs (`+1`), leading zeros (`007`), `~`, `.inf`, `0x1F`, `$HOME` and
+`-5x` are all `E_SPELLING`; quote them to mean strings. Since inputs are
+printable ASCII and only `\"` and `\\` decode, every string is printable ASCII.
+
+```yaml
+name: YAMX            # string
+port: 8080            # integer
+debug: false          # boolean
+proxy: null           # null
+version: "1.0"        # string; plain 1.0 is E_SPELLING
+answer: "no"          # string; plain no is E_SPELLING
+path: "C:\\tools"     # string C:\tools
+```
+
+## Writing
+
+`generate(value, toScalar)` writes:
+
+- null, booleans and integers plain; `-0` is written `0`;
+- a string plain exactly when reading it back gives the same string, and
+  otherwise double-quoted, escaping only `"` and `\`. Output is canonical, so
+  it is stable after one round, and `parse(generate(v))` equals `v`.
+
+It rejects numbers that are not safe integers (`E_RANGE`), strings outside
+printable ASCII (`E_STRING`) and other values (`E_VALUE`). The core then
+checks the written scalar for the profile (`E_SCALAR`): in [M](minimal.md),
+every string is quoted and only strings can be written.
+
+## Values in each language
+
+- **JavaScript:** strings, booleans, `null` and safe-integer Numbers.
+  `import { fromScalar, toScalar } from './yamx-typed.mjs'`.
+- **Lua:** strings, booleans, integers and the `typed.null` singleton from
+  `require('yamx-typed')`. The range is checked on the digits before
+  `tonumber`, and Lua 5.4 gets integer subtypes. An integral float such as
+  `3.0` is written `3`, as in Lua 5.1. See [Lua](lua.md).
+- **Shell:** records of kind `str`, `int`, `bool` and `null`; a `str` record
+  holds the exact decoded string, and a `null` record an empty value. A shell
+  `int` record must be a canonical integer spelling: `1.0` is `E_VALUE`, and
+  `-0` is `E_RANGE`, while a native JS or Lua `-0` is written `0`.
+
+## JSON export
+
+The **JSON add-on** (`yamx-json.sh`, `yamx-json.mjs`, `yamx-json.lua`)
+serializes values, one way; there is no JSON input and no text shortcut.
+
+- JS `toJSON(value)` and Lua `to_json(value)` take parsed values; the shell
+  `yamx_json [--sep C] FILE|-` takes parse records. The CLIs' `json`
+  operation parses a document with `--resolver`, then exports it.
+- It accepts exactly the typed value range, checked by the core's generate
+  with the same node numbers and paths: `E_VALUE`, `E_RANGE` and `E_STRING`,
+  plus the structural `E_SYNTAX`, `E_KEY`, `E_DEPTH` and `E_DUPLICATE`. Raw
+  values are strings, so they export as JSON strings with their quotes.
+- The format is insertion order, two-space indentation, one final LF, `{}` and
+  `[]` for empty collections, `-0` as `0`, and only `"` and `\` escaped.
+  `__proto__` and `constructor` are ordinary keys.
+
+```sh
+sh yamx-cli.sh --resolver typed json config.yaml
+```
+
+```json
+{
+  "name": "YAMX",
+  "port": 8080,
+  "debug": false,
+  "proxy": null,
+  "version": "1.0",
+  "answer": "no",
+  "path": "C:\\tools"
+}
+```
+
+## Costs
+
+Every language decodes and escapes a string with a few whole-string
+substitutions (awk `gsub`, JS `replace`, Lua `gsub`), never per character. The
+shell JSON emitter holds one record and the open collection kinds by depth.
+The scaling driver measures long runs of `\"` and `\\` and large flat and
+nested trees; see [quality discipline](quality.md#complexity-and-resource-discipline).

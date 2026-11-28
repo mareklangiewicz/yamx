@@ -19,7 +19,7 @@ not imply inclusion; each specification defines its relationships.
 One-way conversion of a document accepted by a YAM(X) profile into JSON with the
 same decoded data. It does not imply support for JSON input.
 
-## Scalars and resolution (experimental in `src/next/`; see the scalar-resolution map)
+## Scalars and resolution (see the scalar-resolution map, #13)
 
 Terms follow the YAML 1.2 spec where it has one, simplified; the YAML term is
 noted where ours differs.

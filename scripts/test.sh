@@ -15,4 +15,5 @@ for implementation in shell js lua; do
   printf '\nImplementation: %s (shell: %s)\n' "$implementation" "${YAMX_SHELL:-sh}"
   YAMX_IMPL=$implementation "$SHELLSPEC" --format documentation spec
 done
-node --test spec/*.test.mjs
+node --test spec/api.test.mjs
+"${YAMX_LUA:-lua5.1}" spec/lua_api.lua

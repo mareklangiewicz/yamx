@@ -41,9 +41,9 @@ verification, custom-hook preservation, and propagation of gate failures. It use
 the npm cache populated by setup, without network access.
 
 The gate first rejects stale standalone artifacts and tests the drift check
-itself. It also runs both profiles’ shared specifications and interface/CLI/byte/oracle
-cases against the exact distributed files in isolated directories with only the
-documented runtime file sets. See [standalone artifacts](distributions.md) for
+itself. It also runs the shared specification through each language's CLI, and
+`spec/standalone.test.mjs`, against the exact distributed files of each
+profile, each usage path copied alone into its own directory. See [standalone artifacts](distributions.md) for
 assembly, provenance and complete sizes. Each distribution stage retains the
 same two-minute budget. The size, revision and example blocks in the README and
 distributions page are generated from the committed files and checked for
@@ -51,15 +51,17 @@ drift. Each documented copy/download snippet runs verbatim for both profiles in
 an empty directory outside the checkout, with a local `curl` stand-in. Relative
 documentation links and anchors must resolve.
 
-The gate runs bounded ShellCheck, JavaScript syntax checks, the shared ShellSpec
-contract under dash/Bash/zsh, the JS version of that contract, and Node API/CLI,
-all-byte, interoperability, seeded-generation, and independent YAML checks.
-The next core in `src/next/` (#24), its typed resolver (`yamx-typed.*`,
-#25) and JSON export (`yamx-json.*`, #26) join every ShellSpec run through
-`spec/next/`, plus their JS API check against independent YAML 1.1 and 1.2
-readers and `JSON.stringify`, and their Lua API check under each Lua.
-Lua runs the shared specification plus API/CLI checks under Lua 5.1, LuaJIT
-and Lua 5.4; YAMX_LUA selects the runtime in focused test invocations.
+The gate runs bounded ShellCheck, JavaScript syntax checks, and the shared
+ShellSpec specification in `spec/` through the CLI under test
+(`spec/spec_helper.sh`): `yamx-cli.sh` under dash, Bash and zsh, `yamx-cli.mjs`,
+and `yamx-cli.lua` under Lua 5.1, LuaJIT and Lua 5.4. It covers the core and
+raw resolver (`core_spec.sh`), the typed resolver (`typed_spec.sh`), JSON
+export (`json_spec.sh`), the CLI contract and records (`cli_spec.sh`) and the
+shell library alone (`shell_spec.sh`). `spec/api.test.mjs` checks the JS API,
+seeded trees against independent YAML 1.1 and 1.2 readers, and JSON export
+against `JSON.stringify`, also through the shell add-on and the Lua CLI;
+`spec/lua_api.lua` checks the Lua API under each Lua. YAMX_IMPL, YAMX_SHELL,
+YAMX_LUA and YAMX_DIR select the target in focused invocations.
 Every target is required; missing tools fail. Independent checks continue after
 failure, and the final exit status aggregates the failures. The local pre-push
 hook runs the same gate as CI. Hooks can be bypassed, so they supplement CI.
@@ -114,24 +116,21 @@ preferred; justified sorting is allowed. Explain the algorithm and use
 adversarial scaling measurements as evidence. Timing cannot prove asymptotics,
 and POSIX/JS interfaces do not promise formal bounds for every implementation.
 
-The M shell implementation performs byte validation and line decoding in separate
-bounded scans. It stages records once, sorts key/line records to detect duplicates,
-and releases output only after success. It retains no growing key/output string
-and uses no per-entry scan of earlier keys or native-shell suffix-pattern scan.
-Sorting is the non-linear stage (comparison sorting normally scales as K log K
-for K records); comparisons also process key bytes. JS uses bounded scans,
-Set lookups, arrays, and a final join; its expected costs depend on the engine.
-Do not advertise proven worst-case linear runtime.
+The shell core inspects bytes and decodes lines in separate bounded scans:
+`od`, then one awk pass with a bounded-depth stack of open collections, which
+also runs the resolver hook. It stages records once, sorts
+`(mapping, key, line)` records to detect duplicates, and releases output only
+after success. It retains no growing key or output string, builds paths only
+for diagnostics, and uses no per-entry scan of earlier keys or native-shell
+suffix-pattern scan. Sorting is the non-linear stage (comparison sorting
+normally scales as K log K for K records); comparisons also process key bytes.
+JS and Lua use one pass over lines, per-mapping key sets, arrays and a final
+join; their expected costs depend on the engine. Do not advertise proven
+worst-case linear runtime. The CLIs add one linear pass over records.
 
-B uses the same byte gate and staged output, with a bounded-depth POSIX awk
-layout stack and typed preorder node records. Duplicate keys are sorted by
-mapping identity and key; no growing path strings are constructed. String
-escaping uses whole-record substitutions. See docs/balanced.md for its grammar,
-transport and costs. Shared specs, API/CLI tests, seeded nested trees, and YAML
-oracle checks cover both profiles. M's unbounded implicit-key acceptance is a
-known YAML compatibility limitation inherited by B; strict oracle checks use
-keys within YAML's 1,024-character limit, while long-key workloads check behavior
-and resource use separately.
+Keys have no length bound in either profile, a known YAML compatibility
+limitation; strict oracle checks use keys within YAML's 1,024-character limit,
+while long-key workloads check behavior and resource use separately.
 
 Shell runtime dependencies are POSIX od, awk, sort, cat, mkdir, and rm. Private
 temporary storage replaces potentially quadratic in-memory shell operations.
@@ -142,7 +141,7 @@ an awk hash table. This is an independent shell/POSIX implementation, not a
 wrapper around the JavaScript parser. Input must remain stable while processing.
 Temporary disk use scales with input and output; this is not a streaming API.
 
-The next typed resolver (#25) decodes and escapes each string with a few
+The typed resolver (#25) decodes and escapes each string with a few
 whole-string substitutions in every language (awk `gsub`, JS `replace`, Lua
 `gsub`), never per character. Awk replacement strings differ between awks:
 gawk and mawk keep both backslashes of `"\\\\"`, so a lone backslash is
@@ -158,7 +157,7 @@ Quoted strings copy spans into a list and join once; trimming scans from the
 end, avoiding unanchored suffix searches on long runs of interior spaces.
 Collection depth is bounded at 32. Lua hash-table lookups have expected rather
 than guaranteed constant cost; this is not a worst-case linearity proof.
-Both benchmark drivers include Lua 5.1, LuaJIT and Lua 5.4.
+The scaling driver includes Lua 5.1, LuaJIT and Lua 5.4.
 
 ## Web page
 
@@ -181,7 +180,7 @@ Chromium through Playwright, which is pinned in `package-lock.json`. It checks:
 - Copy, the remembered theme and layout, and the deferred validation of large input;
 - that no request leaves the page's own origin and no script errors occur.
 
-It also prints measured parse times; B `toJSON` took about 0.2 s for 1 MiB and 0.7 s for 4 MiB in Chromium here, which set the 1 MiB live limit. CI runs this check as the `browser` job of the Quality workflow. Locally run `node --test test/browser.test.mjs`, optionally with `YAMX_CHROME=/path/to/chrome` instead of Playwright's Chromium; it is not part of `scripts/check.sh`.
+It also prints measured parse times; B typed parse plus `toJSON` took about 0.2 s for 1 MiB and 0.7 s for 4 MiB in Chromium here, which set the 1 MiB live limit. CI runs this check as the `browser` job of the Quality workflow. Locally run `node --test test/browser.test.mjs`, optionally with `YAMX_CHROME=/path/to/chrome` instead of Playwright's Chromium; it is not part of `scripts/check.sh`.
 Set large inputs with `page.evaluate`, not `page.fill`: a failing `fill` echoes its whole argument into the error.
 
 `.github/workflows/pages.yml` deploys only after the Quality workflow succeeds for a
@@ -206,24 +205,30 @@ by lockfile. Alpine utility packages still receive repository updates; their
 versions are printed so results can be interpreted. Ubuntu CI also records the
 runner image and uses Node 24.16.0. Updating pins is a deliberate tested change.
 
-The mutation catalogue injects meaningful faults into disposable copies of
-all three implementations. A clean baseline and syntactically valid mutants are required;
-timeouts and process failures abort the check. Every listed mutant must be
-caught. A survivor calls for investigation, not lowering a coverage target.
-When refactoring changes a mutation anchor, update it and verify detection.
-Mutations are assembled into each affected standalone profile and must also
-fail its standalone assertions; the clean standalone baseline must pass first.
-Deep runs record each profile’s scaling workloads for copied standalone artifacts,
-marked with `distribution: true` in the JSONL.
+The mutation catalogue (`scripts/mutation.mjs`) injects meaningful faults into
+disposable copies of every `src/` file: the core, typed resolver, JSON add-on
+and CLI of each language. Each entry names the checks that must catch it.
+Clean baselines, against `src/` and through the standalone CLIs, and
+syntactically valid mutants are required; timeouts and process failures abort
+the check. Every listed mutant must be caught by a failed assertion. A
+survivor calls for investigation, not lowering a coverage target: the first
+run found that no byte spec fed a NUL. When refactoring changes a mutation
+anchor, update it and verify detection with `--only NAME`. Each mutant is
+assembled into the standalone files, and the shared specification through the
+standalone CLIs of its listed profiles must catch it too; guards of native
+values that records cannot express, such as sparse arrays and cycles, list
+none. The deep job runs the catalogue under dash with Lua 5.1, Bash with
+LuaJIT and zsh with Lua 5.4; the JS mutants run only in the first
+(`--skip-js`).
 
-Scaling workloads exercise increasing record counts, long keys/values, duplicates,
-and invalid bytes near EOF across all operations and required shells plus JS.
-Both M and B have separate workload drivers, and `scripts/benchmark-next.mjs`
-covers the next core in `src/next/` (#24), with its `typed-*` shapes run
-through the typed resolver (#25) and JSON export of the flat and nested
-trees, long keys and escape runs (#26). Full runs record three samples
-and report the median as JSONL. A workload gets
-15 seconds and each profile's measurement driver gets four minutes. CI preserves the
+Scaling workloads (`scripts/benchmark.mjs`) exercise increasing record counts,
+long keys and values, escape and space runs, duplicates and invalid bytes near
+EOF, for validate, parse, generate and json, through the CLIs in every
+required shell, Node and each Lua. The `typed-*` shapes run with the typed
+resolver, the others raw. `--distribution` measures the standalone CLIs,
+marked with `distribution: true` in the JSONL. Full runs record three samples
+and report the median as JSONL. A workload gets 15 seconds and each driver run
+gets four minutes. CI preserves the
 measurements as an artifact. These generous hang guards are gates; relative
 performance thresholds await measurements stable enough to justify them.
 
@@ -238,7 +243,7 @@ Workflow configuration alone does not establish required branch protection.
 | Public contract matches implementations | Shared specs, API/CLI and oracle checks |
 | Reported bug stays fixed | Reproducer observed red, then green |
 | All required environments work | Fast gate and Alpine/BusyBox job |
-| Tests detect critical faults | All reviewed mutants detected in dash/bash/zsh |
+| Tests detect critical faults | All reviewed mutants detected in dash/bash/zsh and each Lua |
 | No known quadratic work | Algorithm review, long-input regression, scaling artifacts |
 | Runtime dependencies stay small and portable | Review plus minimal Alpine userland |
 | Lint suppressions are justified | Comment at every suppression; lint gate |

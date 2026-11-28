@@ -1,0 +1,164 @@
+# Interfaces: libraries, CLIs, records and resolvers
+
+Every language has the same four files (#21): the **core** (`yamx.*`), the
+**typed resolver** (`yamx-typed.*`), the **JSON add-on** (`yamx-json.*`) and
+the **CLI** (`yamx-cli.*`). Each file needs the ones before it beside it. The
+core parses and generates the profiles of [M](minimal.md) and [B](balanced.md);
+a resolver gives scalars meaning; see [typed and JSON](typed.md).
+
+Under `src/`, the combined files take the profile last, `'M'` or `'B'`,
+defaulting to B. The standalone files under `dist/minimal` and `dist/balanced`
+have one profile fixed and take no profile argument; their CLIs accept only
+their own `--profile`.
+
+## Resolvers
+
+A resolver is a per-scalar hook (#16): `parse(text, fromScalar)` turns each
+scalar into a value, and `generate(value, toScalar)` turns each value back
+into a scalar. Parse without a hook returns the untyped view; generate always
+needs one. The core calls the hook once per scalar, in document order, never
+for keys or empty collections, and adds the line and the path to its
+rejection. The core then checks every written scalar (`E_SCALAR`), and
+resolvers can call the same check, `isScalar`, to choose a spelling.
+
+The **raw** resolver is built into every core: its values are the scalars
+themselves, and it writes only strings (`E_VALUE`). The **typed** resolver is
+the file `yamx-typed.*`. A user resolver is a few lines:
+
+```js
+import { parse, raw, reject } from './yamx.mjs';
+// Versions stay strings; NO is refused; every other scalar stays raw.
+const fromScalar = s => s === 'NO' ? reject('E_SPELLING', 'write "no"') : s;
+parse('version: 1.10\n', fromScalar).get('version'); // '1.10'
+```
+
+| Language | Hooks | Rejection |
+| --- | --- | --- |
+| JavaScript | `fromScalar(scalar)`, `toScalar(value, profile)` | `reject(code, message)`, exported by the core |
+| Lua | `from_scalar(scalar)`, `to_scalar(value, profile)` | `return nil, code, message` |
+| Shell (awk) | `from_scalar(s)`, `to_scalar(kind, value)` | set `yamx_code` and `yamx_message` |
+
+`toScalar` also receives the profile, so a resolver can ask `isScalar(text,
+profile)` which scalars that profile accepts; standalone cores pass their one
+profile. A shell resolver sets the record kind through `yamx_kind`, preset to
+`scalar`, and may call `yamx_is_scalar(text)`. Its own names must not start
+with `_`, which the core reserves.
+
+## JavaScript
+
+```js
+import { parse, validate, generate, raw, reject, isScalar, isKey, YamxError } from './yamx.mjs';
+import * as typed from './yamx-typed.mjs';
+import { toJSON } from './yamx-json.mjs';
+
+const tree = parse('name: YAMX\nport: 8080\n', typed.fromScalar); // Map { name → 'YAMX', port → 8080 }
+generate(tree, typed.toScalar);  // 'name: YAMX\nport: 8080\n'
+toJSON(tree);                    // '{\n  "name": "YAMX",\n  "port": 8080\n}\n'
+parse('flag: Yes\n');            // Map { flag → 'Yes' }: the untyped view
+validate('a: "x\n');             // throws YamxError: E_SYNTAX line 1
+```
+
+Mappings are `Map`s, sequences arrays. `YamxError` has `code`, `line` and
+`path`; its message is `CODE line N: message (at path)`. Argument errors are
+`TypeError`s. Paths name keys and sequence indexes from 0.
+
+## Lua
+
+The same functions, with tagged ordered maps and `typed.null`; see
+[the Lua page](lua.md).
+
+## Shell library
+
+```sh
+. ./yamx.sh
+. ./yamx-json.sh   # only for yamx_json; needs yamx.sh first
+yamx_validate [--profile M|B] [--sep C] [--resolver raw|PATH] FILE|-
+yamx_parse    [--profile M|B] [--sep C] [--resolver raw|PATH] FILE|-
+yamx_generate [--profile M|B] [--sep C] --resolver raw|PATH FILE|-
+yamx_json     [--sep C] FILE|-
+```
+
+The files only define functions. Each has a subshell body, so its locale,
+umask, traps and variables never leak into the caller. A resolver is an awk
+file, loaded as `awk -f core -f resolver`; `raw` is built in. `-` reads
+standard input, which is staged once into private temporary storage. Runtime
+dependencies are POSIX `od`, `awk`, `sort`, `cat`, `mkdir` and `rm`, under
+dash, Bash, native zsh and BusyBox ash. Input is never evaluated as code.
+
+## Records
+
+Shell parse output, generate input and the CLIs share one record format: one
+record per node, in preorder.
+
+```
+depth SEP kind SEP key SEP value
+```
+
+- The first record is the root: depth `0`, kind `map` or `seq`, empty key and
+  value. A mapping child carries its key; a sequence item an empty key.
+- Kinds are `map` and `seq`, plus `scalar` (raw: the value is the scalar text,
+  quotes included) or the typed `str`, `int`, `bool` and `null`. Collection and
+  null values are empty.
+- Depths are canonical decimals up to 32 and grow by one at most. A record's
+  parent is the latest collection one level up; scalars have no children.
+- The value is the last field, so it may contain SEP. `--sep` takes TAB or
+  one printable character that cannot occur in a depth, kind or key: not a
+  space, letter, digit, `_`, `$`, `.`, `/` or `-`. The default is `|`, which
+  `IFS='|' read -r depth kind key value` splits safely; TAB is IFS whitespace,
+  so `read` would collapse an item's empty key.
+
+```
+0|map||
+1|str|name|YAMX
+1|int|port|8080
+1|seq|tags|
+2|str||a|b
+```
+
+Generate checks every record before writing anything; malformed records are
+`E_SYNTAX`, `E_KEY`, `E_DEPTH` or `E_DUPLICATE` on their line.
+
+## CLIs
+
+```sh
+sh yamx-cli.sh   [--profile M|B] [--resolver raw|typed|PATH] [--sep C] validate|parse|generate|json FILE|-
+node yamx-cli.mjs ...
+lua yamx-cli.lua  ...
+```
+
+- `parse` prints records: raw `scalar` records without a resolver, typed ones
+  with `--resolver typed`.
+- `validate` checks structure only, or with a resolver also resolves every
+  scalar.
+- `generate` reads records and writes YAML; `json` reads a document and writes
+  JSON. Both require `--resolver` and otherwise exit 2 with a usage error.
+- `typed` loads `yamx-typed.*` from beside the CLI. A value containing `/` is
+  a path to a user resolver: an awk file for shell, an ES module exporting
+  `fromScalar` and `toScalar` for JS, and a Lua file returning a table with
+  `from_scalar` and `to_scalar` for Lua. The JS and Lua CLIs print a user
+  resolver's values as typed records, so they must be strings, safe integers,
+  booleans or null.
+- The JS and Lua CLIs read records with the shell library's checks and codes.
+  The Lua CLI also needs POSIX `sh`/`test` for its regular-file check.
+
+## Diagnostics
+
+Exit 0 is success, 1 invalid data, 2 usage or I/O failure (`E_IO: ...`).
+Invalid data never publishes partial output; a failing output device may.
+Invalid-data diagnostics start with `CODE line N:`. Parse lines are physical
+input lines, comments included; generate errors use preorder node numbers,
+which equal record lines. Error prose is not a stable interface. When input
+breaks several rules, which one is reported is unspecified beyond the specs.
+
+| Code | Meaning |
+| --- | --- |
+| `E_EMPTY` | No collection, or an M mapping without entries |
+| `E_CHARACTER` | A byte outside printable ASCII and LF |
+| `E_NEWLINE` | Missing final LF |
+| `E_SYNTAX` | Unsupported syntax, layout or record |
+| `E_KEY` | Invalid or excluded key |
+| `E_DUPLICATE` | Repeated key in one mapping |
+| `E_DEPTH` | More than 32 levels |
+| `E_SCALAR` | A resolver wrote an invalid scalar |
+| `E_VALUE` | A value the resolver cannot write |
+| `E_SPELLING`, `E_ESCAPE`, `E_RANGE`, `E_STRING` | Typed rejections; see [typed](typed.md) |

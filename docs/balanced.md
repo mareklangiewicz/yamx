@@ -1,44 +1,45 @@
 # YAM(B) — Balanced
 
-YAM(B) bundles block collections, readable scalar spellings, and comments while
-keeping parsing line-oriented. It is a strict language superset of YAM(M): every
-Minimal document is accepted with the same decoded mapping meaning (including
-the inherited key-length exception below). B is the default
-of the combined interfaces; M is selected explicitly. Names alone define no other relationships.
-YAMX is experimental; profile grammars can evolve with their implementations
-and executable specifications, without formal migrations.
+YAM(B) bundles block collections, plain and double-quoted scalars, and comments,
+while keeping parsing line-oriented. It is a strict language superset of
+[YAM(M)](minimal.md): every Minimal document is a B document with the same
+untyped view. B is the default of the combined interfaces under `src/`; M is
+selected explicitly. YAMX is experimental: grammars can change with their
+implementations and executable specifications, without formal migrations.
 
-To use B without the rest of the repository, copy one standalone file from
-[`dist/balanced`](../dist/balanced). These files default to B and contain no
-separate M parser. See [copy a file](../README.md#copy-a-file) for links and sizes.
+This page defines what the **core parser** accepts and the **untyped view** it
+returns, where every scalar is its exact source text. What a scalar means is a
+resolver's business: the [typed resolver](typed.md) reads strings, integers,
+booleans and null, and the raw resolver keeps the text. See
+[interfaces](interfaces.md) for the APIs, CLIs and records.
+
+To use B without the rest of the repository, copy the files you need from
+[`dist/balanced`](../dist/balanced); see [copy a file](../README.md#copy-a-file).
+
+## Bytes
+
+Input is printable ASCII (0x20–0x7E) and LF, with a required final LF. TAB,
+CR, NUL, DEL, a BOM, UTF-8 and other bytes are rejected with `E_CHARACTER`,
+including in comments; a missing final LF is `E_NEWLINE`; empty or
+comment-only input is `E_EMPTY`. There is no document marker or directive.
 
 ## Collections and layout
 
 - One root mapping or sequence, starting at column 1. Root scalars are excluded.
-- Mapping keys use M's `[a-z_][a-z0-9_-]*` rule, excluding `true`, `false`, `null`.
-  Keys are unique within each mapping, including empty-valued collections.
-  M currently accepts keys longer than YAML's 1,024-character implicit-key
-  limit. B inherits that known compatibility limitation to preserve inclusion;
-  strict YAML consumers require keys of at most 1,024 characters.
-- A mapping entry is `key: value` or `key:` followed by an indented collection.
-  A sequence item is `- value` or `-` followed by an indented collection.
-  One or more spaces separate the indicator from an inline value.
-- Child collections indent exactly two spaces. All entries in a collection
-  have the same indentation and kind. Inline nonempty collections and compact
-  sequence mappings (`- name: value`) are excluded; use a bare `-` and a child
-  block. Indentless sequences are excluded.
-- `{}` and `[]` are the only flow forms, for empty collections. They can appear
-  as an inline value or as the entire root. An explicit empty collection cannot
-  acquire children. A bare `key:` or `-` requires a child collection; it does
-  not mean null.
-- Nodes have depth 0 at the root and at most 32 parent edges. This fixed bound
-  includes scalar and empty collection nodes. Root collections count as depth 0.
-- Blank and space-only lines and whole-line comments are ignored. Trailing
-  spaces are ignored outside quoted strings. Inline comments start with a `#`
-  preceded by a space outside quotes. Comments do not affect nesting or values.
-- Input uses printable ASCII and LF, with a required final LF. Tabs, CRLF, BOM,
-  non-ASCII and other controls are rejected, including in comments. Empty or
-  comment-only input is rejected. There is no document marker or directive.
+- A mapping entry is `key: value` or `key:` followed by an indented child
+  collection. A sequence item is `- value` or `-` followed by one. One or more
+  spaces separate the indicator from an inline value.
+- Child collections indent exactly two spaces. All entries of a collection have
+  the same indentation and kind. Inline nonempty collections, compact sequence
+  mappings (`- name: value`) and indentless sequences are excluded; use a bare
+  `-` and a child block.
+- `{}` and `[]` are the only flow forms, for empty collections, as an inline
+  value or as the whole root. An explicit empty collection cannot gain
+  children. A bare `key:` or `-` needs a child collection; it never means null.
+- Nodes have depth 0 at the root and at most 32 parent edges (`E_DEPTH`).
+- Blank lines, space-only lines and whole-line comments are ignored. A `#`
+  preceded by a space starts an inline comment outside double quotes.
+  Trailing spaces are ignored outside double quotes.
 
 ```yaml
 # A block mapping containing a sequence of mappings
@@ -48,123 +49,65 @@ retries: 3
 optional: null
 items:
   -
-    name: 'Marek''s tools'
-    url: https://example.org/a#fragment # ordinary URL string
+    name: "Marek's tools"
+    url: https://example.org/a#fragment # a URL, then a comment
     labels:
       - shell
       - portable
 empty: {}
 ```
 
+## Keys
+
+Keys are plain and fixed by the core: they never go through a resolver.
+
+- The first character is `[A-Za-z_$/]`; the rest are `[A-Za-z0-9_$./-]`.
+  This admits JSON Schema keywords such as `$ref` and paths such as `/api`.
+- `null`, `true`, `false`, `yes`, `no`, `on`, `off`, `y` and `n` are excluded
+  in any case form, because YAML 1.1 readers turn them into booleans or null.
+- Keys are unique within each mapping (`E_DUPLICATE`), never across mappings.
+- Other keys are `E_KEY`. Keys currently have no length bound; YAML limits
+  implicit keys to 1,024 characters, so longer keys accepted here are not
+  strictly valid YAML. M has the same known limitation.
+
 ## Scalars
 
-- Single quotes delimit a string. Two adjacent apostrophes encode one
-  apostrophe. Backslashes have no escape meaning. Spaces inside quotes are
-  significant; a closing quote can be followed only by spaces and a comment.
-- Plain `true`, `false`, and `null` have boolean/null meaning.
-- Plain integers match `-?(0|[1-9][0-9]*)` and are limited to
-  -9007199254740991 through 9007199254740991, inclusive. `-0` normalizes to `0`.
-  Other numeric spellings, floats and out-of-range integers require quotes to
-  represent strings; they are rejected as unquoted scalars.
-- Other plain strings start with an ASCII letter, `_`, or `/`. They may contain
-  printable ASCII, including spaces, apostrophes, backslashes, `#` without a
-  preceding space, and colons without a following space or end-of-line.
-  The YAML Core spellings `True`, `TRUE`, `False`, `FALSE`, `Null`, `NULL` are
-  rejected to avoid interpreting typed YAML as strings. `yes`, `no`, `on`, `off`
-  remain strings under YAML 1.2 Core. Quote strings starting with other characters.
-- Plain strings cannot contain `: ` or end in `:` (which could introduce a
-  mapping). Double-quoted and multiline styles, tags, anchors, aliases, merge
-  syntax, and nonempty flow collections are excluded.
+The core finds where each scalar starts and ends and never judges its
+spelling: `True`, `0x1F`, `.inf` and `~` are all scalars in the untyped view.
 
-Generation uses single quotes for every string, doubled apostrophes, decimal
-integers, lowercase booleans/null, two-space block indentation, and `{}`/`[]`
-for empty collections. Comments and input scalar spellings are presentation,
-not preserved data. Mapping entry order is preserved for convenience; YAML
-mapping meaning remains unordered.
+- **Plain** scalars start with any printable character other than a space or
+  one of the YAML indicators `? : , [ ] { } # & * ! | > ' " % @` and the
+  backtick; `-` starts one only before a non-space. A plain scalar cannot
+  contain `: `, ends before a ` #` comment, cannot end in `:`, and loses its
+  trailing spaces.
+- **Double-quoted** scalars are one line. A `\` consumes the next character,
+  and the first other `"` closes the scalar; nothing is decoded. Only spaces
+  and a comment may follow the closing quote.
+- Single-quoted, literal, folded and multiline scalars, tags, anchors, aliases
+  and merge keys are unsupported (`E_SYNTAX`).
 
-## API and CLI
+The untyped view keeps each scalar as its exact text, quotes and escapes
+included: `quoted: "a\"b"` holds the five characters `"a\"b"`.
 
-```js
-import { parse, generate, validate } from '../src/yamx.mjs';
-const tree = parse('name: YAMX\nactive: true\n', 'B'); // Map
-validate('name: YAMX\n', 'B');
-generate(new Map([['items', ['shell', true, 3, null]]]), 'B');
-```
+## Generation
 
-The B API uses `Map` for mappings, arrays for sequences, strings, booleans,
-null, and safe integer Numbers. Root must be a Map or array. Generation rejects
-invalid keys, unsupported types, sparse arrays, cycles, excessive depth, and
-strings outside printable ASCII. Shared subtrees can be emitted independently.
-Unknown profile names are API TypeErrors or CLI usage errors (exit 2).
+`generate` writes the canonical layout: two-space indentation, `key: scalar`,
+`key:` before a child collection, `- scalar`, `-` before one, and `{}`/`[]` for
+empty collections. Comments, blank lines and extra spaces are not data, so
+they are not kept. A resolver turns each value into a scalar, and the core
+checks every written scalar with the same rules as parsing (`E_SCALAR`): raw
+output is therefore exactly as valid as its input. Mapping order is kept,
+though a YAML mapping's meaning is unordered.
 
-```sh
-sh src/yamx.sh --profile B validate examples/balanced.yaml
-sh src/yamx.sh --profile B parse examples/balanced.yaml > nodes.tsv
-node src/cli.mjs --profile B generate nodes.tsv
-```
+## Costs
 
-M's pair-list API and restricted TSV are unchanged; select them with `'M'` / `--profile M`.
-Both CLIs share M's stable-file, I/O, exit-code, and atomic-output contracts.
-B diagnostics also use `CODE line N:`; grammar/layout failures use `E_SYNTAX`,
-unrepresentable scalars `E_STRING`, depth violations `E_DEPTH`, and existing
-empty/byte/newline/key/duplicate codes retain their meanings. YAML input errors
-refer to physical source lines, including ignored comments; transport errors
-refer to transport record lines. API generation errors use preorder node numbers.
-Byte checks precede grammar checks; other diagnostic precedence is unspecified
-when input violates several rules.
+Every implementation parses in one pass over lines with a stack of open
+collections, one per depth, and runs the resolver hook inside that pass.
+Duplicate keys use per-mapping sets in JS and Lua; the shell core sorts
+`(mapping, key, line)` records once instead of scanning earlier keys. Long keys
+and values, escape runs and space runs are measured by the scaling driver.
+See [quality discipline](quality.md#complexity-and-resource-discipline).
 
-### Node transport
-
-B `parse` emits preorder records with exactly four TAB-separated fields:
-
-`depth TAB kind TAB key TAB value LF`
-
-- The first record is the root, depth `0`, kind `map` or `seq`, empty key/value.
-- Kinds are `map`, `seq`, `str`, `int`, `bool`, `null`.
-- A mapping child carries its key; a sequence child carries an empty key.
-- Container and null values are empty. Boolean values are `true` or `false`.
-  Integer values use the scalar integer grammar and range, normalizing `-0`.
-  String values are decoded printable ASCII, including empty strings/apostrophes.
-- Depths are canonical decimal integers from 0 through 32. A node's parent is
-  the latest preceding container at depth one less. Depth can increase only
-  by one. Scalars cannot have children. There is exactly one root.
-- Duplicate keys are rejected per mapping, never across distinct mappings.
-  `generate` validates every record before publishing output.
-
-This transport needs no escaping because tabs and newlines cannot occur in
-keys or scalar data. It is data, never shell source. It is a development
-interface, separate from M's flat TSV.
-
-## JSON export
-
-`json` (CLI), `toJSON(text, 'B')` (JS) and `to_json(text, 'B')` (Lua) apply the
-full B grammar, then export the decoded tree with M's formatting: two-space
-indentation, one final LF, no partial output on invalid input. Mappings become
-objects in source order, sequences arrays, including empty `{}` and `[]`.
-Strings, safe integers, booleans and null keep their types; `-0` exports as
-`0`, and quoted `'123'` remains a string. Implementations emit preorder nodes
-directly rather than calling a general JSON serializer: this keeps keys like
-`__proto__` ordinary and needs no JSON library in shell or Lua. The shell
-writer prints split string pieces instead of concatenating them, so long runs
-of quotes or backslashes stay linear.
-
-## Implementation costs
-
-The shell parser uses byte inspection, a bounded-depth layout stack in POSIX
-awk. The same node-validation functions check parsed nodes and incoming
-transport records, generating YAML when requested. Duplicate checks sort `(mapping-id, key, source-line)`
-records, avoiding scans of earlier keys and growing path strings. Quoted
-strings are decoded/encoded by substitutions over a whole line, not repeated
-prefix concatenation. Comment separation uses literal searches; trailing-space
-trimming finds the last non-space with one end-anchored match, avoiding byte loops (quadratic under BusyBox `substr`) and unanchored whitespace rescans. JS uses a bounded stack, Maps, arrays, and output joins.
-Both implementations avoid known quadratic algorithms; sorting and underlying
-runtime/regex/utility behavior qualify complexity claims as in quality.md.
-Temporary storage and output memory scale with data size; this is not a
-streaming or constant-storage API. The fixed depth bound caps per-node stack
-work. The shell entry point loads `src/balanced.awk` from beside `src/yamx.sh`; keep
-these files together. There is no new runtime package or external utility
-dependency.
-
-The independent [YAML 1.2.2 specification](https://yaml.org/spec/1.2.2/)
-defines the reference syntax and Core scalar meanings; B defines its own
-accepted subset. Tests compare against the locked YAML oracle.
+The [YAML 1.2.2 specification](https://yaml.org/spec/1.2.2/) defines the
+reference syntax; B defines its own accepted subset, and the gate checks
+scalar boundaries against an independent YAML 1.2 reader.

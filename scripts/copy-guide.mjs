@@ -16,7 +16,7 @@ const document = 'name: "yamx"\n';
 export const exampleOutput = '{\n  "name": "yamx"\n}\n';
 const fetch = files => files.map(name => `curl -fsSLO "$base/${name}"`).join('\n');
 const configFile = `printf '${document.replace('\n', '\\n')}' > config.yaml`;
-const jsDocument = JSON.stringify(document);
+const jsDocument = `'${document.replace('\n', '\\n')}'`;
 const luaDocument = `'${document.replace('\n', '\\n')}'`;
 const jsExample = body => `cat > example.mjs <<'EOF'\n${body}\nEOF\nnode example.mjs`;
 const luaExample = body => `cat > example.lua <<'EOF'\npackage.path = './?.lua;' .. package.path\n${body}\nEOF\nlua example.lua`;

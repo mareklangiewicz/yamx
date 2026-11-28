@@ -1,110 +1,91 @@
 # Lua implementation
 
-`src/yamx.lua` is an independent, dependency-free Lua module. Lua 5.1,
-LuaJIT and Lua 5.4 are required test targets. The implementation uses Lua 5.1
-syntax and standard APIs available in newer Lua versions. It never evaluates
-YAMX input as code. It does not depend on luagnd or invoke either other parser.
+`yamx.lua`, `yamx-typed.lua`, `yamx-json.lua` and `yamx-cli.lua` are an
+independent, dependency-free Lua implementation. Lua 5.1, LuaJIT and Lua 5.4
+are required test targets; the files use Lua 5.1 syntax and builtins only,
+and never evaluate input as code. They do not depend on luagnd or call the
+shell or JS implementations.
 
-Load it with `require('yamx')` after adding `src/?.lua` to your package path,
-or use `dofile` with an explicit path. Without a checkout, copy the single
-standalone `yamx.lua` for one profile from [`dist/minimal`](../dist/minimal) or
-[`dist/balanced`](../dist/balanced). Add `cli.lua` beside it for the CLI. See
-[copy and run](distributions.md#copy-and-run).
+## Loading
 
-```lua
-local yamx = dofile('src/yamx.lua')
-local entries = yamx.parse("name: 'yamx'\n", 'M')
-assert(entries[1][1] == 'name' and entries[1][2] == 'yamx')
-local text = yamx.generate(entries, 'M')
-yamx.validate(text, 'M') -- returns nil on success
-assert(yamx.to_json(text, 'M') == '{\n  "name": "yamx"\n}\n')
-```
-
-`parse(text, profile)`, `validate(text, profile)`, and `generate(value, profile)`
-use B when profile is omitted or nil. Select `'M'` explicitly for Minimal.
-M parses to a dense ordered list of `{key, string}` pairs.
-
-## Balanced values
-
-B uses tagged tables, so empty maps and sequences retain their kind. Maps are
-ordered dense lists of `{key, value}` pairs; they are not key-indexed Lua tables.
-Sequences are dense lists of values. `yamx.map(entries)` and `yamx.seq(items)`
-tag the supplied untagged table in place; omitting the argument creates an empty
-collection. Constructors tag values; `generate` validates the complete tree.
+The files load each other with `require` only, never `dofile` (#21). The
+typed resolver owns the one `null` value; the JSON add-on gets it through
+`require('yamx-typed')`, so a second copy loaded with `dofile` would hold a
+different `null` that JSON export rejects. Put the files' directory on
+`package.path`:
 
 ```lua
-local value = yamx.map({
-  { 'name', 'yamx' },
-  { 'items', yamx.seq({ false, yamx.null, yamx.map(), yamx.seq() }) },
-})
-local text = yamx.generate(value, 'B')
-local parsed = yamx.parse(text, 'B')
-assert(yamx.kind(parsed) == 'map')
-assert(parsed[2][2][2] == yamx.null)
+package.path = './?.lua;' .. package.path
+local yamx = require('yamx')
+local typed = require('yamx-typed')
+local json = require('yamx-json')
+
+local value = yamx.parse('name: YAMX\nport: 8080\nproxy: null\n', typed.from_scalar)
+assert(value[1][2] == 'YAMX' and value[2][2] == 8080 and value[3][2] == typed.null)
+assert(yamx.generate(value, typed.to_scalar) == 'name: YAMX\nport: 8080\nproxy: null\n')
+io.write(json.to_json(value))
 ```
 
-Scalars are Lua strings, booleans, safe integer numbers, and the singleton
-`yamx.null`. Lua `nil` is not a data value: using it removes table entries.
-The shared integer range is -9007199254740991 through 9007199254740991, which
-is exactly representable by the standard double-number Lua 5.1/LuaJIT builds.
-Negative zero generates as `0`. `yamx.kind(value)` returns `'map'`, `'seq'`,
-or `'null'` for these special values and nil otherwise.
+The CLI adds its own directory to `package.path`, so it works from any
+directory. Copy the files from [`dist/minimal`](../dist/minimal) or
+[`dist/balanced`](../dist/balanced); see [copy and run](distributions.md#copy-and-run).
 
-Generation rejects untagged B tables, holes, extra list fields, malformed
-pairs, duplicate/invalid keys, cycles, unsupported scalars, unsafe numbers,
-and excessive depth. Shared subtrees without cycles are allowed. Validation
-and generation retain the existing profile specifications, including ASCII
-and final LF requirements. Map insertion order is preserved.
+## Values
 
-## Errors
+- Maps are tagged, ordered dense lists of `{key, value}` pairs, not
+  key-indexed tables; sequences are tagged dense lists. `yamx.map(entries)`
+  and `yamx.seq(items)` tag an untagged table in place, or create an empty
+  one. `yamx.kind(value)` returns `'map'`, `'seq'` or nil. Tags keep empty
+  collections apart.
+- In the untyped view every scalar is a Lua string, its exact source text.
+  The core has no `null`: `yamx.null` is nil.
+- Typed values are strings, booleans, integers and `typed.null`. Lua `nil` is
+  not a value, since it removes table entries. The integer range is
+  ±(2^53−1), exact in Lua 5.1 and LuaJIT doubles; it is checked on the digits
+  before `tonumber`, and Lua 5.4 gets integer subtypes. `-0` and integral
+  floats such as `3.0` are written as integers (`0`, `3`).
 
-Invalid documents and unrepresentable values raise error tables with `code`,
-`line`, and `message` fields. `tostring(error)` gives the common diagnostic form.
-`yamx.is_error(error)` distinguishes these from ordinary Lua API usage errors.
-Use `pcall` to catch them:
+`generate` rejects untagged tables, holes and extra fields, malformed pairs,
+invalid and duplicate keys, cycles, values the resolver cannot write and
+excessive depth. Shared subtrees without cycles are allowed.
+
+## Functions and errors
+
+`parse(text, from_scalar, profile)`, `validate(text, from_scalar, profile)`,
+`generate(value, to_scalar, profile)`, `is_scalar(text, profile)` and
+`is_key(key)` match the [JS API](interfaces.md#javascript); `yamx.raw` is the
+built-in raw resolver. The profile comes last and defaults to B; the
+standalone files take none. A resolver rejects with
+`return nil, code, message`; returning `nil` without a code is a resolver bug,
+raised as an ordinary error.
+
+Invalid documents and values raise error tables with `code`, `line`,
+`message` and, when known, `path`; `tostring(err)` gives the common diagnostic
+form and `yamx.is_error(err)` tells them from ordinary Lua errors, which are
+raised for wrong arguments. Paths name keys and sequence indexes from 1,
+Lua's own base, where JS and shell count from 0.
 
 ```lua
-local ok, err = pcall(yamx.parse, "a: bare\n")
-assert(not ok and yamx.is_error(err))
-assert(err.code == 'E_SYNTAX' and err.line == 1)
+local ok, err = pcall(yamx.parse, "a: 'x'\n")
+assert(not ok and yamx.is_error(err) and err.code == 'E_SYNTAX' and err.line == 1)
 ```
 
-Unknown profiles, non-string parse input and invalid constructor arguments
-raise ordinary Lua usage errors. Data error line numbers refer to input lines;
-API generation numbers M entries or B preorder nodes, including the root.
+## CLI
 
-## CLI and development transport
-
-```sh
-lua5.1 src/cli.lua --profile M validate examples/minimal.yaml
-luajit src/cli.lua parse examples/balanced.yaml > nodes.tsv
-lua5.4 src/cli.lua generate nodes.tsv
-lua5.4 src/cli.lua json examples/balanced.yaml
-```
-
-The CLI matches shell/JavaScript operations and exit codes: 0 success, 1 invalid
-data, 2 usage or I/O failure. It accepts a readable, stable regular file.
-Standard Lua lacks a stat API, so the CLI additionally requires POSIX sh/test
-for `test -f`; paths are shell-quoted. The library itself only uses Lua builtins.
-The CLI loads the module relative to its script, independent of caller cwd.
-It buffers validated output and checks write/flush errors.
-
-`parse_transport(text, profile)` decodes the existing restricted M pair records
-or B typed preorder records into API values. `generate_transport(value, profile)`
-emits those records. These are development transports shared by the three CLIs,
-not a general TSV format. See [Minimal](minimal.md) and [Balanced](balanced.md).
-`to_json(text, profile)` returns the same one-way JSON text as the other
-implementations' `json` operation; see [Minimal](minimal.md#json-export) and
-[Balanced](balanced.md#json-export). It needs no JSON library.
+`lua yamx-cli.lua [--profile M|B] [--resolver raw|typed|PATH] [--sep C]
+validate|parse|generate|json FILE|-` has the shared [CLI contract](interfaces.md#clis).
+A user resolver is a Lua file returning a table with `from_scalar` and
+`to_scalar`. Standard Lua has no stat API, so the CLI also needs POSIX
+`sh`/`test` for `test -f`, with every path byte shell-quoted. It buffers
+checked output and reports a failed write or flush as `E_IO`.
 
 ## Focused checks
 
 ```sh
 lua5.1 spec/lua_api.lua
-YAMX_IMPL=lua YAMX_LUA=luajit shellspec --format documentation spec
-YAMX_LUA=lua5.4 node --test spec/lua.test.mjs spec/balanced.test.mjs spec/cli.test.mjs
+YAMX_IMPL=lua YAMX_LUA=luajit shellspec spec
 sh scripts/check.sh
 ```
 
-The full gate requires all three Lua runtimes. Mutation and scaling checks also
-include Lua; see [quality discipline](quality.md).
+The gate runs both under Lua 5.1, LuaJIT and Lua 5.4; mutation and scaling
+checks include Lua too. See [quality discipline](quality.md).

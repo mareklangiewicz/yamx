@@ -13,12 +13,16 @@ future features.
 - Profile letters identify curated feature bundles, rather than individual
   features or use cases. Specifications define inclusion relationships; names
   do not. Experimental status is separate from profile names.
-- YAM(M) — Minimal is implemented, currently experimental, and specified in
-  docs/minimal.md.
-- YAM(B) — Balanced is implemented and specified in docs/balanced.md. It is a
-  strict language superset of M, preserving its YAML meanings and existing
-  overlong-key acceptance. B is the default; M is selected explicitly. Standalone
-  files default to their one profile.
+- YAM(M) — Minimal (docs/minimal.md) and YAM(B) — Balanced (docs/balanced.md)
+  are implemented and experimental. B is a strict language superset of M with
+  the same untyped view. B is the default; M is selected explicitly.
+  Standalone files have their one profile fixed.
+- Each language has four files in `src/` (#21): the core parser with the
+  built-in raw resolver (`yamx.*`), the typed resolver (`yamx-typed.*`), the
+  JSON add-on (`yamx-json.*`) and the CLI (`yamx-cli.*`). The core never gives
+  a scalar meaning; resolvers do (GLOSSARY.md, docs/typed.md,
+  docs/interfaces.md). `dist/` holds the same 12 files per profile, assembled
+  by `scripts/distribute.mjs`; never edit them by hand.
 - Keep future ideas separate from implemented guarantees.
 - Maintain independent POSIX shell, plain JavaScript, and Lua implementations.
 - Shell runtime dependencies are builtins and POSIX od, awk, sort, cat, mkdir,
@@ -27,8 +31,8 @@ future features.
 - JavaScript uses native ES modules and Node builtins, with no build step or
   runtime packages. Keep the library independent of any GitHub Action wrapper.
 - Lua targets Lua 5.1/LuaJIT and newer Lua, using builtins only in the library.
-  The Lua CLI additionally uses POSIX sh/test for regular-file checks.
-  See docs/lua.md for its ordered map, tagged sequence, and null conventions.
+  The files load each other with `require` only. The Lua CLI additionally uses
+  POSIX sh/test for regular-file checks. See docs/lua.md.
 - Use real YAML 1.2 syntax and explicitly documented scalar semantics.
 
 ## Behavioral contract
@@ -48,7 +52,8 @@ future features.
 
 ## Tests as documentation
 
-Use ShellSpec for the shared behavioral suite. Group examples by language rule
+Use ShellSpec for the shared behavioral suite in `spec/`, which runs through
+each language's CLI. Group examples by language rule
 with Describe/Context/It and keep representative examples visible inline.
 Parameterize repetitive boundary cases without hiding the rule being tested.
 
