@@ -5,11 +5,19 @@ import { content } from './content.mjs';
 import { escape, renderFooter, renderSections } from './sections.mjs';
 import { defaultLayout, layouts } from './layouts/index.mjs';
 import { createPlayground, lineOffset, pastedLineEndings } from './playground.mjs';
+import { profileLibrary } from './libraries.mjs';
 import * as minimal from './lib/minimal/yamx.mjs';
+import * as minimalTyped from './lib/minimal/yamx-typed.mjs';
+import * as minimalJson from './lib/minimal/yamx-json.mjs';
 import * as balanced from './lib/balanced/yamx.mjs';
+import * as balancedTyped from './lib/balanced/yamx-typed.mjs';
+import * as balancedJson from './lib/balanced/yamx-json.mjs';
 
 const $ = selector => document.querySelector(selector);
-const playground = createPlayground({ libraries: { M: minimal, B: balanced }, examples: data.examples });
+const playground = createPlayground({
+  libraries: { M: profileLibrary(minimal, minimalTyped, minimalJson), B: profileLibrary(balanced, balancedTyped, balancedJson) },
+  examples: data.examples,
+});
 const parts = renderSections(content, data);
 const g = content.playground;
 

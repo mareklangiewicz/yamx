@@ -14,8 +14,16 @@ import { root } from '../scripts/distribute.mjs';
 import { layouts } from '../site/layouts/index.mjs';
 import { SECTIONS } from '../site/sections.mjs';
 import { LIVE_LIMIT } from '../site/playground.mjs';
-import * as M from '../dist/minimal/yamx.mjs';
-import * as B from '../dist/balanced/yamx.mjs';
+import { profileLibrary } from '../site/libraries.mjs';
+import * as minimal from '../dist/minimal/yamx.mjs';
+import * as minimalTyped from '../dist/minimal/yamx-typed.mjs';
+import * as minimalJson from '../dist/minimal/yamx-json.mjs';
+import * as balanced from '../dist/balanced/yamx.mjs';
+import * as balancedTyped from '../dist/balanced/yamx-typed.mjs';
+import * as balancedJson from '../dist/balanced/yamx-json.mjs';
+
+const M = profileLibrary(minimal, minimalTyped, minimalJson);
+const B = profileLibrary(balanced, balancedTyped, balancedJson);
 
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css' };
 let directory, server, origin, browser, data;
@@ -96,7 +104,7 @@ test('edits survive profile, example and layout switches; reset restores', async
   const page = await open('?layout=A');
   const [b1, b2] = data.examples.filter(e => e.profile === 'B');
   await choose(page, b1);
-  await page.fill('#source', "edited: 'yes'\n");
+  await page.fill('#source', 'edited: "yes"\n');
   await page.waitForFunction(() => document.querySelector('#output').textContent.includes('edited'));
   await choose(page, b2);
   assert.equal(await page.inputValue('#source'), b2.text);
@@ -104,11 +112,11 @@ test('edits survive profile, example and layout switches; reset restores', async
   await page.selectOption('#profile', 'B');
   assert.equal(await page.inputValue('#example'), b2.id);
   await page.selectOption('#example', b1.id);
-  assert.equal(await page.inputValue('#source'), "edited: 'yes'\n");
+  assert.equal(await page.inputValue('#source'), 'edited: "yes"\n');
   await page.click('#layout-picker button[data-layout="C"]');
   assert.equal(await page.getAttribute('main', 'class'), 'layout-C');
   assert.match(page.url(), /[?&]layout=C\b/);
-  assert.equal(await page.inputValue('#source'), "edited: 'yes'\n");
+  assert.equal(await page.inputValue('#source'), 'edited: "yes"\n');
   await page.click('#reset');
   assert.equal(await page.inputValue('#source'), b1.text);
   assert.equal(await page.isDisabled('#reset'), true);
@@ -128,7 +136,7 @@ test('invalid input clears the output and offers explicit newline fixes', async 
     assert.equal(await page.inputValue('#source'), text + '\n');
   }
   // The diagnostic places the cursor on its line.
-  await page.fill('#source', 'a: 1\nb: "x"\n');
+  await page.fill('#source', "a: 1\nb: 'x'\n");
   await page.waitForFunction(() => document.querySelector('#status.bad'));
   await page.click('#status button');
   assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart]), ['source', 5]);
@@ -150,7 +158,7 @@ test('theme and layout are remembered; nothing else is stored', async () => {
   assert.equal(await page.getAttribute('main', 'class'), 'layout-A');
   await page.click('#theme');
   await page.click('#layout-picker button[data-layout="B"]');
-  await page.fill('#source', "draft: 'not stored'\n");
+  await page.fill('#source', 'draft: "not stored"\n');
   await page.close();
   page = await open('', undefined, context);
   assert.equal(await page.getAttribute('body', 'data-theme'), 'light');
@@ -165,11 +173,13 @@ test('large input defers live checking; measured parse times', async () => {
   await page.selectOption('#profile', 'B');
   const lines = n => Array.from({ length: n }, (_, i) => `key${i}: value ${i}\n`).join('');
   const timings = await page.evaluate(async sizes => {
-    const lib = await import('./lib/balanced/yamx.mjs');
+    const core = await import('./lib/balanced/yamx.mjs');
+    const typed = await import('./lib/balanced/yamx-typed.mjs');
+    const json = await import('./lib/balanced/yamx-json.mjs');
     const result = {};
     for (const [label, text] of sizes) {
       const start = performance.now();
-      lib.toJSON(text);
+      json.toJSON(core.parse(text, typed.fromScalar));
       result[label] = Math.round(performance.now() - start);
     }
     return result;

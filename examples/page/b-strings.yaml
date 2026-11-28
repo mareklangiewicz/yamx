@@ -1,4 +1,5 @@
-name: 'Marek''s tools'
+name: "Marek's tools"
 url: https://example.org/a#fragment # a comment
-version: '123'
+version: "123"
 count: 123
+path: "C:\\tools"

@@ -56,7 +56,7 @@ export function renderSections(content, data) {
     return `<div><span class="lang">${escape(language)}</span><a href="${at.blob(where)}"><code>${escape(file)}</code></a> · `
       + `<a href="${at.raw(where)}">${escape(k.download)}</a><span class="size">${number(path.bytes)} B · ${number(path.lines)} lines</span></div>`;
   };
-  const clis = p => p.paths.filter(x => x.files.length > 1).map(x => `${escape(x.label)} ${number(x.bytes)} B`).join(', ');
+  const clis = p => p.paths.filter(x => x.key.endsWith('-cli')).map(x => `${escape(x.label)} ${number(x.bytes)} B`).join(', ');
   const b = facts.find(p => p.profile === 'B') ?? facts[0];
   const runtime = key => code(b.paths.find(x => x.key === key).runtime);
   const copy = `<section class="section copy" id="copy"><div class="section-intro"><h2>${escape(k.title)}</h2><p>${escape(k.intro)}</p></div>`
@@ -67,7 +67,7 @@ export function renderSections(content, data) {
     + `<p class="fine">${escape(k.runtime)}: ${k.languages.map(([key, l]) => `${escape(l)} — ${runtime(key)}`).join('. ')}. ${k.curl}</p>`
     + `<p class="fine">${k.license} ${facts.map(p => `${p.profile} <code>${p.revision.slice(0, 12)}…</code>`).join(', ')}. `
     + `${escape(k.latest)}: ${facts.map(p => `<a href="${at.history(`dist/${p.folder}`)}">${p.profile}</a>`).join(', ')}.</p>`
-    + `<p class="fine">${escape(k.evidence)} ${escape(k.specs)}: ${facts.map(p => `<a href="${at.blob(`spec/${p.folder}_spec.sh`)}">${p.profile}</a>`).join(', ')}. `
+    + `<p class="fine">${escape(k.evidence)} ${escape(k.specs)}: ${['core', 'typed', 'json', 'cli'].map(name => `<a href="${at.blob(`spec/${name}_spec.sh`)}">${name}</a>`).join(', ')}. `
     + `<a href="${at.ci}">${escape(k.ci)}</a> · <a href="${at.blob('docs/distributions.md')}">${escape(k.full)}</a></p></section>`;
 
   const d = c.boundaries;

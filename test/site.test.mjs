@@ -7,14 +7,21 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root } from '../scripts/distribute.mjs';
-import { build, pageExamples, siteData } from '../scripts/site.mjs';
 import { content } from '../site/content.mjs';
 import { SECTIONS, renderSections } from '../site/sections.mjs';
 import { defaultLayout, layouts } from '../site/layouts/index.mjs';
 import { applyNewlineFix, createPlayground, lineOffset, newlineFixes, pastedLineEndings } from '../site/playground.mjs';
-import * as M from '../dist/minimal/yamx.mjs';
-import * as B from '../dist/balanced/yamx.mjs';
+import { build, libraryFiles, pageExamples, siteData } from '../scripts/site.mjs';
+import { profileLibrary } from '../site/libraries.mjs';
+import * as minimal from '../dist/minimal/yamx.mjs';
+import * as minimalTyped from '../dist/minimal/yamx-typed.mjs';
+import * as minimalJson from '../dist/minimal/yamx-json.mjs';
+import * as balanced from '../dist/balanced/yamx.mjs';
+import * as balancedTyped from '../dist/balanced/yamx-typed.mjs';
+import * as balancedJson from '../dist/balanced/yamx-json.mjs';
 
+const M = profileLibrary(minimal, minimalTyped, minimalJson);
+const B = profileLibrary(balanced, balancedTyped, balancedJson);
 const libraries = { M, B };
 const commit = 'a'.repeat(40);
 
@@ -39,7 +46,7 @@ test('the page leads with a valid B example', () => {
 const examples = [
   { id: 'b1', profile: 'B', label: 'one', text: "a: 1\n" },
   { id: 'b2', profile: 'B', label: 'two', text: 'b: "no"\n' },
-  { id: 'm1', profile: 'M', label: 'three', text: "a: '1'\n" },
+  { id: 'm1', profile: 'M', label: 'three', text: 'a: "1"\n' },
 ];
 
 test('each profile+example keeps its own draft; reset restores the original', () => {
@@ -99,7 +106,7 @@ test('pasted CR and CRLF are reported because the editor converts them', () => {
 
 test('input above the live limit waits for an explicit validation', () => {
   const p = createPlayground({ libraries, examples, liveLimit: 8 });
-  p.edit("long: '123456'\n");
+  p.edit('long: "123456"\n');
   assert.deepEqual(p.evaluate(), { state: 'deferred', size: 15 });
   assert.equal(p.evaluate(true).state, 'valid');
 });
@@ -134,13 +141,13 @@ test('the build pins links and data to the commit and ships the exact libraries'
   const directory = mkdtempSync(join(tmpdir(), 'yamx-site-build-'));
   try {
     const data = build(join(directory, 'out'), root, siteData(root, { commit, dirty: false }));
-    for (const folder of ['minimal', 'balanced'])
-      assert.equal(readFileSync(join(directory, 'out/lib', folder, 'yamx.mjs'), 'utf8'), readFileSync(join(root, 'dist', folder, 'yamx.mjs'), 'utf8'));
+    for (const folder of ['minimal', 'balanced']) for (const name of libraryFiles)
+      assert.equal(readFileSync(join(directory, 'out/lib', folder, name), 'utf8'), readFileSync(join(root, 'dist', folder, name), 'utf8'));
     for (const name of ['index.html', 'page.mjs', 'generated.mjs', 'styles.css', 'layouts/index.mjs']) assert.ok(existsSync(join(directory, 'out', name)), name);
     assert.match(data.copyExample, new RegExp(`/yamx/${commit}/dist/balanced\\n`));
     const parts = renderSections(content, data);
     assert.match(parts.copy, new RegExp(`raw\\.githubusercontent\\.com/mareklangiewicz/yamx/${commit}/dist/minimal/yamx\\.sh`));
-    assert.match(parts.copy, new RegExp(`/blob/${commit}/spec/balanced_spec\\.sh`));
+    assert.match(parts.copy, new RegExp(`/blob/${commit}/spec/core_spec\\.sh`));
     assert.doesNotMatch(Object.values(parts).join(''), /\/(blob|yamx)\/main\//, 'only history links follow main');
     for (const p of data.profiles) assert.ok(parts.copy.includes(p.revision.slice(0, 12)));
     assert.throws(() => siteData(root, { commit: 'main', dirty: false }), /full commit id/);
