@@ -52,7 +52,7 @@ test('the examples show both core rejections and typed-only rejections', () => {
   for (const spelling of [/: no$/m, /: \d+\.\d+\.\d+$/m, /: \d{4}-\d\d-\d\d$/m])
     assert.ok(typedOnly.some(e => e.profile === 'B' && spelling.test(e.text)), String(spelling));
   // Single quotes left the profiles (#13); they appear only as a core rejection.
-  for (const e of examples) if (/'/.test(e.text.replace(/"[^"\n]*"/g, ''))) assert.ok(e.errors?.raw, `${e.id}: single quotes`);
+  for (const e of examples) if (/'/.test(e.text.replace(/"[^"\n]*"|#.*$/gm, ''))) assert.ok(e.errors?.raw, `${e.id}: single quotes`);
 });
 
 test('the page leads with an example valid under every resolver', () => {
@@ -118,6 +118,8 @@ test('the resolver defaults to typed; raw shows each scalar as its exact text', 
   p.edit("a: 'x'\n");
   assert.equal(p.evaluate().diagnostic.code, 'E_SYNTAX', 'raw still rejects what the core rejects');
   assert.throws(() => p.selectResolver('json'), TypeError);
+  for (const name of ['json', 'constructor', 'toString'])
+    assert.throws(() => B.toJSON('a: 1\n', name), /unknown resolver/, `library: ${name}`);
 });
 
 test('a missing final LF is offered as an explicit fix, never applied silently', () => {

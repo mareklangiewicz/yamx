@@ -109,7 +109,7 @@ test('examples produce the libraries’ JSON or their diagnostics under each res
   await page.context().close();
 });
 
-test('edits survive profile, example and layout switches; reset restores', async () => {
+test('edits survive profile, resolver, example and layout switches; reset restores', async () => {
   const page = await open('?layout=A');
   const [b1, b2] = data.examples.filter(e => e.profile === 'B');
   await choose(page, b1);
@@ -129,6 +129,8 @@ test('edits survive profile, example and layout switches; reset restores', async
   assert.equal(await page.getAttribute('main', 'class'), 'layout-C');
   assert.match(page.url(), /[?&]layout=C\b/);
   assert.equal(await page.inputValue('#source'), 'edited: "yes"\n');
+  assert.equal(await page.inputValue('#resolver'), 'raw', 'the resolver survives a layout switch');
+  await page.waitForFunction(() => document.querySelector('#output').textContent.includes('\\"yes\\"'));
   await page.click('#reset');
   assert.equal(await page.inputValue('#source'), b1.text);
   assert.equal(await page.isDisabled('#reset'), true);
