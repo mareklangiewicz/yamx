@@ -236,6 +236,21 @@ function _ltrim(text) {
 function _validkey(key) {
   return key ~ "^[A-Za-z_$/][A-Za-z0-9_$./-]*$" && !(tolower(key) in _excluded)
 }
+# @balanced-begin
+# The text a double-quoted key can hold: no escapes, so no " or \ (#22).
+function _quotedkeytext(key) {
+  return key ~ /^[ -~]+$/ && !index(key, "\"") && !index(key, "\\")
+}
+# @balanced-end
+# The key as generate writes it: bare when plain, in B double-quoted
+# otherwise, and "" when it has no spelling.
+function _writtenkey(key) {
+  if (_validkey(key)) return key
+# @balanced-begin
+  if (_profile == "B" && _quotedkeytext(key)) return "\"" key "\""
+# @balanced-end
+  return ""
+}
 # Index just past the closing quote, or 0. A backslash consumes the next
 # character; the group can never consume an unescaped quote, so the match is
 # unique.
@@ -330,7 +345,7 @@ function _flushsaved(nextdepth,    prefix, i, container, empty) {
   else if (container) print prefix (_saveddepth ? " " : "") (_savedkind == "map" ? "{}" : "[]")
   else print prefix " " _savedscalar
 }
-function _record(depth, kind, key, value,    container, scalar) {
+function _record(depth, kind, key, value,    container, scalar, written) {
   if (kind == "") _reject("E_SYNTAX", "expected a record kind")
   container = kind == "map" || kind == "seq"
   if (!_count) {
@@ -340,7 +355,8 @@ function _record(depth, kind, key, value,    container, scalar) {
     if (depth == 0 || depth > _lastdepth + 1 || (_types[depth - 1] != "map" && _types[depth - 1] != "seq"))
       _reject("E_SYNTAX", "missing parent collection")
     if (_types[depth - 1] == "map") {
-      if (!_validkey(key)) _reject("E_KEY", "unsupported key")
+      written = _writtenkey(key)
+      if (written == "") _reject("E_KEY", "unsupported key")
     } else if (key != "") _reject("E_KEY", "sequence items have no key")
     if (_profile == "M" && container) _reject("E_SYNTAX", "YAM(M) values are scalars")
   }
@@ -359,7 +375,7 @@ function _record(depth, kind, key, value,    container, scalar) {
   _saved = 1
   _saveddepth = depth
   _savedkind = kind
-  _savedkey = key
+  _savedkey = written
   _savedscalar = scalar
 }
 BEGIN {
@@ -432,12 +448,22 @@ _profile == "M" {
   _key = ""
   if (_kind == "seq") _value = _ltrim(substr(_body, 2))
   else {
-    _colon = index(_body, ":")
-    if (!_colon) _reject("E_SYNTAX", "expected key: value")
-    _key = substr(_body, 1, _colon - 1)
+    _quoted = substr(_body, 1, 1) == "\""
+    if (_quoted) {
+      # A quoted key ends at the next quote, which the colon must follow.
+      _close = index(substr(_body, 2), "\"")
+      _key = substr(_body, 2, _close - 1)
+      _colon = _close + 2
+      if (!_close || substr(_body, _colon, 1) != ":" || !_quotedkeytext(_key))
+        _reject("E_KEY", "unsupported quoted key")
+    } else {
+      _colon = index(_body, ":")
+      if (!_colon) _reject("E_SYNTAX", "expected key: value")
+      _key = substr(_body, 1, _colon - 1)
+    }
     _value = substr(_body, _colon + 1)
     if (_value != "" && substr(_value, 1, 1) != " ") _reject("E_SYNTAX", "expected a space after the colon")
-    if (!_validkey(_key)) _reject("E_KEY", "unsupported key")
+    if (!_quoted && !_validkey(_key)) _reject("E_KEY", "unsupported key")
     _value = _ltrim(_value)
   }
   if (_value == "" || substr(_value, 1, 1) == "#") {

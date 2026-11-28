@@ -25,6 +25,18 @@ Describe 'JSON export add-on (#26)'
       The stderr should be blank
     End
 
+    It 'writes a quoted key as its bare text, which needs no JSON escape (#22)'
+      Data
+        #|"123": a
+        #|"a: b # c":
+        #|  " x ": 1
+      End
+      When call json_doc --resolver typed
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "123": "a",' '  "a: b # c": {' '    " x ": 1' '  }' '}')"
+      The stderr should be blank
+    End
+
     It 'writes empty collections as {} and []'
       Data
         #|- {}
@@ -147,7 +159,7 @@ Describe 'JSON export add-on (#26)'
         '1|int|v|-9007199254740992' 'E_RANGE'
         '1|float|v|1.5' 'E_VALUE'
         '1|date|v|2026-11-27' 'E_VALUE'
-        '1|str|1v|x' 'E_KEY'
+        '1|str|a"b|x' 'E_KEY'
       End
       It "rejects <$1> with $2 on its record line"
         Data printf '0|map||\n1|str|ok|x\n%s\n' "$1"

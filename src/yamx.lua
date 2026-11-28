@@ -49,11 +49,16 @@ local max_depth = 32
 -- 1.1 readers turn these into booleans or null in any case form.
 local excluded_keys = { null = true, ['true'] = true, ['false'] = true, yes = true, no = true,
   on = true, off = true, y = true, n = true }
-function M.is_key(key)
+-- The plain key rule; generate writes these keys bare.
+function M.is_plain_key(key)
   -- Explicit ranges: %a and %w follow the C library locale.
   return type(key) == 'string' and key:find('^[A-Za-z_$/][A-Za-z0-9_$./%-]*$') ~= nil
     and not excluded_keys[key:lower()]
 end
+-- @balanced-begin
+-- The text a double-quoted key can hold: no escapes, so no " or \ (#22).
+local function is_quoted_key_text(key) return key:find('^[\32-\126]+$') ~= nil and not key:find('["\\]') end
+-- @balanced-end
 -- @combined-begin
 local function check_profile(profile)
   if profile == nil then return 'B' end
@@ -61,6 +66,15 @@ local function check_profile(profile)
   return profile
 end
 -- @combined-end
+-- Whether generate can write the key: plain, or in B double-quoted.
+function M.is_key(key, profile)
+  profile = check_profile(profile)
+  if M.is_plain_key(key) then return true end
+-- @balanced-begin
+  if profile == 'B' then return type(key) == 'string' and is_quoted_key_text(key) end
+-- @balanced-end
+  return false
+end
 local function show_path(path, extra)
   local out = {}
   local n = #path
@@ -191,7 +205,7 @@ local function parse_minimal(text, from_scalar)
       fail('E_SYNTAX', line, 'expected key: "value" without \\ or " inside')
     end
     local key = body:sub(1, colon - 1)
-    if not M.is_key(key) then fail('E_KEY', line, 'unsupported key') end
+    if not M.is_plain_key(key) then fail('E_KEY', line, 'unsupported key') end
     if seen[key] then fail('E_DUPLICATE', line, 'duplicate mapping key') end
     seen[key] = true
     root[#root + 1] = { key, resolve(from_scalar, scalar, line, {}, key) }
@@ -245,12 +259,24 @@ local function parse_balanced(text, from_scalar)
           key = #node + 1
           value = ltrim(body:sub(2))
         else
-          local colon = body:find(':', 1, true)
-          if not colon then fail('E_SYNTAX', line, 'expected key: value') end
-          key = body:sub(1, colon - 1)
+          local colon
+          local quoted = body:sub(1, 1) == '"'
+          if quoted then
+            -- A quoted key ends at the next quote, which the colon must follow.
+            local close = body:find('"', 2, true)
+            colon = close and close + 1
+            key = close and body:sub(2, close - 1)
+            if not close or body:sub(colon, colon) ~= ':' or not is_quoted_key_text(key) then
+              fail('E_KEY', line, 'unsupported quoted key')
+            end
+          else
+            colon = body:find(':', 1, true)
+            if not colon then fail('E_SYNTAX', line, 'expected key: value') end
+            key = body:sub(1, colon - 1)
+          end
           value = body:sub(colon + 1)
           if value ~= '' and value:sub(1, 1) ~= ' ' then fail('E_SYNTAX', line, 'expected a space after the colon') end
-          if not M.is_key(key) then fail('E_KEY', line, 'unsupported key') end
+          if not quoted and not M.is_plain_key(key) then fail('E_KEY', line, 'unsupported key') end
           if frame.keys[key] then fail('E_DUPLICATE', line, 'duplicate mapping key') end
           frame.keys[key] = true
           value = ltrim(value)
@@ -355,11 +381,11 @@ function M.generate(value, to_scalar, profile)
           fail('E_SYNTAX', count + 1, 'expected a {key, value} pair', show_path(path))
         end
         local key = rawget(item, 1)
-        if not M.is_key(key) then fail('E_KEY', count + 1, 'unsupported key', show_path(path, tostring(key))) end
+        if not M.is_key(key, profile) then fail('E_KEY', count + 1, 'unsupported key', show_path(path, tostring(key))) end
         path[#path + 1] = key
         if seen[key] then fail('E_DUPLICATE', count + 1, 'duplicate mapping key', show_path(path)) end
         seen[key] = true
-        visit(rawget(item, 2), depth + 1, indent .. key .. ':')
+        visit(rawget(item, 2), depth + 1, indent .. (M.is_plain_key(key) and key or '"' .. key .. '"') .. ':')
       else
         path[#path + 1] = i
         visit(item, depth + 1, indent .. '-')

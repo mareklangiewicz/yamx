@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as yamlParse } from 'yaml';
-import { parse, validate, generate, raw, reject, isScalar, isKey, YamxError } from '../src/yamx.mjs';
+import { parse, validate, generate, raw, reject, isScalar, isKey, isPlainKey, YamxError } from '../src/yamx.mjs';
 import * as typed from '../src/yamx-typed.mjs';
 import { toJSON } from '../src/yamx-json.mjs';
 import { spawnSync } from 'node:child_process';
@@ -77,7 +77,10 @@ test('generate writes the canonical B layout with preorder node numbers in error
   // Nodes: 1 root, 2 a, 3 a[0], 4 b, 5 b[0].
   fails(() => generate(new Map([['a', ['x']], ['b', [5]]]), raw.toScalar), 'E_VALUE', 5, 'b[0]');
   fails(() => generate(new Map([['a', ['x']], ['b', ['a: b']]]), raw.toScalar), 'E_SCALAR', 5, 'b[0]');
-  fails(() => generate(new Map([['a', 'x'], ['Yes', 'y']]), raw.toScalar), 'E_KEY', 3, 'Yes');
+  fails(() => generate(new Map([['a', 'x'], ['a"b', 'y']]), raw.toScalar), 'E_KEY', 3, 'a"b');
+  // A key outside the plain rule is double-quoted (#22).
+  assert.equal(generate(new Map([['Yes', 'a'], ['123', new Map([[' x ', 'b']])]]), raw.toScalar),
+    '"Yes": a\n"123":\n  " x ": b\n');
   fails(() => generate('x', raw.toScalar), 'E_SYNTAX', 1);
 });
 
@@ -109,10 +112,18 @@ test('isScalar is the one scalar check, per profile', () => {
   for (const text of ['x', '"a\\b"', '"a\\"b"', '"x" ']) assert.equal(isScalar(text, 'M'), false, text);
 });
 
-test('isKey admits JSON Schema keywords and excludes 1.1 boolean and null words in any case', () => {
-  for (const key of ['$schema', '$ref', '/path', 'a.b', 'A-b_c', '_', 'Yesno', 'nul']) assert.equal(isKey(key), true, key);
+test('isPlainKey admits JSON Schema keywords and excludes 1.1 boolean and null words in any case', () => {
+  for (const key of ['$schema', '$ref', '/path', 'a.b', 'A-b_c', '_', 'Yesno', 'nul']) assert.equal(isPlainKey(key), true, key);
   for (const key of ['', 'NO', 'Yes', 'oN', 'Y', 'n', 'NULL', 'True', '1a', '.a', '-a', 'a b', 'a:b', '"a"', 'é', 1])
-    assert.equal(isKey(key), false, String(key));
+    assert.equal(isPlainKey(key), false, String(key));
+});
+
+test('isKey is what generate can write: in B any printable ASCII text without " or \\, in M only plain keys', () => {
+  for (const key of ['$schema', 'Yes', '123', 'a b', 'a: b # c', ' ', '-', "'"]) assert.equal(isKey(key), true, key);
+  for (const key of ['', '"a"', 'a\\b', 'é', 'a\tb', 'a\nb', 1, null]) assert.equal(isKey(key), false, String(key));
+  assert.equal(isKey('$schema', 'M'), true);
+  for (const key of ['Yes', '123', 'a b']) assert.equal(isKey(key, 'M'), false, key);
+  assert.throws(() => isKey('a', 'X'), TypeError);
 });
 
 test('YAM(M) shares the untyped view and generates key: "value" lines', () => {
@@ -294,7 +305,7 @@ test('toJSON writes -0 as 0 and rejects what typed rejects, with the node number
   fails(() => toJSON(new Map([['a', 1], ['v', [1.5]]])), 'E_RANGE', 4, 'v[0]');
   fails(() => toJSON(new Map([['v', 'café']])), 'E_STRING', 2, 'v');
   fails(() => toJSON(new Map([['v', undefined]])), 'E_VALUE', 2, 'v');
-  fails(() => toJSON(new Map([['a b', 1]])), 'E_KEY', 2, 'a b');
+  fails(() => toJSON(new Map([['a"b', 1]])), 'E_KEY', 2, 'a"b');
   fails(() => toJSON('x'), 'E_SYNTAX', 1);
   const cycle = [];
   cycle.push(cycle);

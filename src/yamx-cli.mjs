@@ -110,7 +110,7 @@ function readRecords(text, isRaw) {
       const parent = depth ? stack[depth - 1] : undefined;
       if (!(parent instanceof Map || Array.isArray(parent))) fail('E_SYNTAX', line, 'missing parent collection');
       if (parent instanceof Map) {
-        if (!isKey(key)) fail('E_KEY', line, 'unsupported key');
+        if (!isKey(key, profile)) fail('E_KEY', line, 'unsupported key');
         if (parent.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
       } else if (key !== '') fail('E_KEY', line, 'sequence items have no key');
       if (profile === 'M' && container) fail('E_SYNTAX', line, 'YAM(M) values are scalars');

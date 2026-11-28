@@ -71,7 +71,10 @@ assert(yamx.generate(seq(), raw.to_scalar) == '[]\n')
 assert(yamx.generate(map(), raw.to_scalar) == '{}\n')
 fails('E_VALUE', 5, 'b[1]', yamx.generate, map({ { 'a', seq({ 'x' }) }, { 'b', seq({ 5 }) } }), raw.to_scalar)
 fails('E_SCALAR', 5, 'b[1]', yamx.generate, map({ { 'a', seq({ 'x' }) }, { 'b', seq({ 'a: b' }) } }), raw.to_scalar)
-fails('E_KEY', 3, nil, yamx.generate, map({ { 'a', 'x' }, { 'Yes', 'y' } }), raw.to_scalar)
+fails('E_KEY', 3, nil, yamx.generate, map({ { 'a', 'x' }, { 'a"b', 'y' } }), raw.to_scalar)
+-- A key outside the plain rule is double-quoted (#22).
+assert(yamx.generate(map({ { 'Yes', 'a' }, { '123', map({ { ' x ', 'b' } }) } }), raw.to_scalar)
+  == '"Yes": a\n"123":\n  " x ": b\n')
 fails('E_DUPLICATE', 3, 'a', yamx.generate, map({ { 'a', 'x' }, { 'a', 'y' } }), raw.to_scalar)
 fails('E_SYNTAX', 1, nil, yamx.generate, 'x', raw.to_scalar)
 fails('E_SYNTAX', 1, nil, yamx.generate, { 'x' }, raw.to_scalar)
@@ -101,10 +104,16 @@ for _, s in ipairs({ '', ' x', 'x ', 'a: b', 'a:', 'a #b', '-', '- x', "'x'", '"
   assert(not yamx.is_scalar(s), tostring(s))
 end
 assert(yamx.is_scalar('"x"', 'M') and not yamx.is_scalar('x', 'M') and not yamx.is_scalar('"a\\b"', 'M'))
-for _, k in ipairs({ '$schema', '/path', 'a.b', 'A-b_c', '_', 'Yesno' }) do assert(yamx.is_key(k), k) end
+-- is_plain_key is the plain rule; is_key is what generate can write (#22).
+for _, k in ipairs({ '$schema', '/path', 'a.b', 'A-b_c', '_', 'Yesno' }) do assert(yamx.is_plain_key(k), k) end
 for _, k in ipairs({ '', 'NO', 'Yes', 'oN', 'Y', 'n', 'NULL', '1a', '.a', '-a', 'a b', 1 }) do
-  assert(not yamx.is_key(k), tostring(k))
+  assert(not yamx.is_plain_key(k), tostring(k))
 end
+for _, k in ipairs({ '$schema', 'Yes', '123', 'a b', 'a: b # c', ' ', '-', "'" }) do assert(yamx.is_key(k), k) end
+for _, k in ipairs({ '', '"a"', 'a\\b', '\195\169', 'a\tb', 'a\nb', 1 }) do assert(not yamx.is_key(k), tostring(k)) end
+assert(yamx.is_key('$schema', 'M'))
+for _, k in ipairs({ 'Yes', '123', 'a b' }) do assert(not yamx.is_key(k, 'M'), k) end
+assert(not pcall(yamx.is_key, 'a', 'X'))
 
 -- YAM(M) shares the untyped view.
 value = yamx.parse('name: "yamx"\n$id: ""\n', nil, 'M')

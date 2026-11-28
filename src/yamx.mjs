@@ -42,14 +42,28 @@ const keyPattern = /^[A-Za-z_$/][A-Za-z0-9_$./-]*$/;
 const excludedKeys = new Set(['null', 'true', 'false', 'yes', 'no', 'on', 'off', 'y', 'n']);
 const indicators = new Set('?:,[]{}#&*!|>\'"%@`');
 
-export function isKey(key) {
-  return typeof key === 'string' && keyPattern.test(key) && !excludedKeys.has(key.toLowerCase());
-}
 // @combined-begin
 function checkProfile(profile) {
   if (profile !== 'B' && profile !== 'M') throw new TypeError('unknown profile');
 }
 // @combined-end
+// The plain key rule; generate writes these keys bare.
+export function isPlainKey(key) {
+  return typeof key === 'string' && keyPattern.test(key) && !excludedKeys.has(key.toLowerCase());
+}
+// @balanced-begin
+// The text a double-quoted key can hold: no escapes, so no " or \ (#22).
+const isQuotedKeyText = key => /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/.test(key);
+// @balanced-end
+// Whether generate can write the key: plain, or in B double-quoted.
+export function isKey(key, profile = 'B') {
+  checkProfile(profile);
+  if (isPlainKey(key)) return true;
+// @balanced-begin
+  if (profile === 'B') return typeof key === 'string' && isQuotedKeyText(key);
+// @balanced-end
+  return false;
+}
 const showPath = path => path.reduce((text, key) =>
   typeof key === 'number' ? `${text}[${key}]` : text ? `${text}.${key}` : key, '');
 
@@ -133,7 +147,7 @@ function parseMinimal(text, fromScalar) {
     if (colon < 0 || body[colon + 1] !== ' ' || !/^"[^"\\]*"$/.test(scalar))
       fail('E_SYNTAX', line, 'expected key: "value" without \\ or " inside');
     const key = body.slice(0, colon);
-    if (!isKey(key)) fail('E_KEY', line, 'unsupported key');
+    if (!isPlainKey(key)) fail('E_KEY', line, 'unsupported key');
     if (root.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
     root.set(key, resolve(fromScalar, scalar, line, [], key));
   }
@@ -182,12 +196,21 @@ function parseBalanced(text, fromScalar) {
       key = frame.node.length;
       value = body.slice(1).trimStart();
     } else {
-      const colon = body.indexOf(':');
-      if (colon < 0) fail('E_SYNTAX', line, 'expected key: value');
-      key = body.slice(0, colon);
+      let colon;
+      if (body[0] === '"') {
+        // A quoted key ends at the next quote, which the colon must follow.
+        const close = body.indexOf('"', 1);
+        key = body.slice(1, close);
+        colon = close + 1;
+        if (close < 0 || body[colon] !== ':' || !isQuotedKeyText(key)) fail('E_KEY', line, 'unsupported quoted key');
+      } else {
+        colon = body.indexOf(':');
+        if (colon < 0) fail('E_SYNTAX', line, 'expected key: value');
+        key = body.slice(0, colon);
+      }
       value = body.slice(colon + 1);
       if (value && value[0] !== ' ') fail('E_SYNTAX', line, 'expected a space after the colon');
-      if (!isKey(key)) fail('E_KEY', line, 'unsupported key');
+      if (body[0] !== '"' && !isPlainKey(key)) fail('E_KEY', line, 'unsupported key');
       if (frame.node.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
       value = value.trimStart();
     }
@@ -262,8 +285,8 @@ export function generate(value, toScalar, profile = 'B') {
     ancestors.add(node);
     if (isMap) for (const [key, child] of node) {
       path.push(key);
-      if (!isKey(key)) fail('E_KEY', count + 1, 'unsupported key', showPath(path));
-      visit(child, depth + 1, `${indent}${key}:`);
+      if (!isKey(key, profile)) fail('E_KEY', count + 1, 'unsupported key', showPath(path));
+      visit(child, depth + 1, `${indent}${isPlainKey(key) ? key : `"${key}"`}:`);
       path.pop();
     } else for (let i = 0; i < node.length; i++) {
       path.push(i);

@@ -100,6 +100,61 @@ Describe 'Core parser and raw resolver (#24)'
     End
   End
 
+  Describe 'keys are double-quoted text without escapes (#22)'
+    Skip if 'YAM(B) examples' without_b
+    # The key is the text between the quotes: printable ASCII except " and \.
+    It 'reads a quoted key as its bare text, so plain-rule misfits and indicator text become keys'
+      Data
+        #|"123": a
+        #|"0x808": b
+        #|"notepad++": c
+        #|"true": d
+        #|"a: b # c": e
+        #|" spaced ": f
+        #|"-": g
+        #|"x": "y" # comment
+        #|"list":
+        #|  - h
+      End
+      When call run_core parse
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|scalar|123|a' '1|scalar|0x808|b' '1|scalar|notepad++|c' \
+        '1|scalar|true|d' '1|scalar|a: b # c|e' '1|scalar| spaced |f' '1|scalar|-|g' '1|scalar|x|"y"' \
+        '1|seq|list|' '2|scalar||h')"
+      The stderr should be blank
+    End
+
+    It 'treats a quoted key and the same plain key as duplicates, since both are the same text'
+      Data
+        #|a: x
+        #|"a": y
+      End
+      When call run_core parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_DUPLICATE line 2:'
+    End
+
+    Context 'malformed quoted keys'
+      Parameters
+        '"": x'
+        '"a\"b": x'
+        '"a\\b": x'
+        '"a"b: x'
+        '"a" : x'
+        '"a: x'
+        '"a"x: y'
+      End
+      It "rejects the key in <$1>"
+        Data printf '%s\n' "$1"
+        When call run_core parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_KEY line 1:'
+      End
+    End
+  End
+
   Describe 'keys are plain, fixed by the core'
     Skip if 'YAM(B) examples' without_b
     It 'accepts letters, digits and _ $ . / - after a first letter, _, $ or /'
@@ -117,7 +172,7 @@ Describe 'Core parser and raw resolver (#24)'
       The stderr should be blank
     End
 
-    Context 'excluded and malformed keys'
+    Context 'excluded and malformed plain keys'
       Parameters
         'null: x'
         'TRUE: x'
@@ -131,7 +186,6 @@ Describe 'Core parser and raw resolver (#24)'
         '1a: x'
         '.inf: x'
         '-a: x'
-        '"a": x'
         'a b: x'
         'a#b: x'
         ': x'
@@ -355,12 +409,28 @@ Describe 'Core parser and raw resolver (#24)'
       The stderr should start with 'E_VALUE line 3:'
     End
 
-    It 'rejects an invalid key with its record line'
-      Data printf '%s\n' '0|map||' '1|map|a|' '2|scalar|Yes|x'
+    It 'writes a key bare when the plain rule admits it, and double-quoted otherwise (#22)'
+      Data printf '%s\n' '0|map||' '1|scalar|name|a' '1|scalar|Yes|b' '1|scalar|123|c' '1|map|a: b # c|' \
+        '2|scalar| x |d'
       When call run_generate
-      The status should eq 1
-      The output should be blank
-      The stderr should start with 'E_KEY line 3:'
+      The status should be success
+      The output should eq "$(printf '%s\n' 'name: a' '"Yes": b' '"123": c' '"a: b # c":' '  " x ": d')"
+      The stderr should be blank
+    End
+
+    Context 'unwritable keys'
+      # A quoted key has no escapes, so " and \ have no spelling at all.
+      Parameters
+        'a"b'
+        'a\b'
+      End
+      It "rejects the key <$1> with its record line"
+        Data printf '%s\n' '0|map||' '1|map|a|' "2|scalar|$1|x"
+        When call run_generate
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_KEY line 3:'
+      End
     End
   End
 
@@ -415,6 +485,8 @@ Describe 'Core parser and raw resolver (#24)'
         '1|scalar|a|yamx' 'E_SCALAR line 2:'
         '1|scalar|a|"a\"b"' 'E_SCALAR line 2:'
         '1|map|a|' 'E_SYNTAX line 2:'
+        '1|scalar|Yes|"x"' 'E_KEY line 2:'
+        '1|scalar|123|"x"' 'E_KEY line 2:'
       End
       It "rejects the record <$1>"
         Data printf '%s\n' '0|map||' "$1"

@@ -153,7 +153,7 @@ local function read_records(text)
     else
       if not parent then fail('E_SYNTAX', line, 'missing parent collection') end
       if yamx.kind(parent) == 'map' then
-        if not yamx.is_key(key) then fail('E_KEY', line, 'unsupported key') end
+        if not yamx.is_key(key, profile) then fail('E_KEY', line, 'unsupported key') end
         if seen[parent][key] then fail('E_DUPLICATE', line, 'duplicate mapping key') end
         seen[parent][key] = true
       elseif key ~= '' then fail('E_KEY', line, 'sequence items have no key') end
