@@ -159,6 +159,30 @@ test('lineOffset finds where a one-based line starts', () => {
   assert.deepEqual([1, 2, 3, 9].map(n => lineOffset('ab\ncd\n', n)), [0, 3, 6, 6]);
 });
 
+test('the copy guide lists each language’s four usage paths with their whole size', () => {
+  const data = siteData(root, { commit, dirty: false });
+  const html = renderSections(content, data).copy;
+  const order = { shell: ['yamx.sh', 'yamx-typed.awk', 'yamx-json.sh', 'yamx-cli.sh'],
+    js: ['yamx.mjs', 'yamx-typed.mjs', 'yamx-json.mjs', 'yamx-cli.mjs'],
+    lua: ['yamx.lua', 'yamx-typed.lua', 'yamx-json.lua', 'yamx-cli.lua'] };
+  for (const [profile, folder] of [['M', 'minimal'], ['B', 'balanced']]) for (const [language, files] of Object.entries(order)) {
+    const label = `${profile} ${language}`;
+    const cell = html.match(new RegExp(`<ol class="paths" data-profile="${profile}" data-language="${language}">(.*?)</ol>`))?.[1];
+    assert.ok(cell, `${label}: cell`);
+    const items = cell.match(/<li\b.*?<\/li>/g);
+    assert.equal(items.length, 4, label);
+    items.forEach((item, i) => {
+      const where = `dist/${folder}/${files[i]}`;
+      const texts = files.slice(0, i + 1).map(name => readFileSync(join(root, 'dist', folder, name), 'utf8'));
+      const bytes = texts.reduce((sum, t) => sum + Buffer.byteLength(t), 0);
+      const lines = texts.reduce((sum, t) => sum + t.split('\n').length - 1, 0);
+      assert.match(item, new RegExp(`<code>${files[i]}</code>`), `${label} ${i}: file`);
+      assert.ok(item.includes(`/blob/${commit}/${where}"`) && item.includes(`/${commit}/${where}"`), `${label} ${i}: pinned links`);
+      assert.ok(item.includes(`${bytes.toLocaleString('en-US')} B · ${lines.toLocaleString('en-US')} lines`), `${label} ${i}: size ${bytes}`);
+    });
+  }
+});
+
 // Sentinel parts make anything a layout adds itself visible.
 test('every layout renders every section exactly once and has no text of its own', () => {
   const parts = Object.fromEntries([...SECTIONS, 'guide'].map(id => [id, `<x-${id}></x-${id}>`]));

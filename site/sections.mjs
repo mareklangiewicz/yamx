@@ -51,18 +51,21 @@ export function renderSections(content, data) {
 
   const k = c.copy;
   const facts = data.profiles;
-  const cell = (p, key, language) => {
-    const path = p.paths.find(x => x.key === key), file = path.files.at(-1), where = `dist/${p.folder}/${file}`;
-    return `<div><span class="lang">${escape(language)}</span><a href="${at.blob(where)}"><code>${escape(file)}</code></a> · `
-      + `<a href="${at.raw(where)}">${escape(k.download)}</a><span class="size">${number(path.bytes)} B · ${number(path.lines)} lines</span></div>`;
+  // One usage path per row, in order: the file it adds and the whole path's size.
+  const step = (p, path, index) => {
+    const file = path.files.at(-1), where = `dist/${p.folder}/${file}`;
+    return `<li><span class="add">${index ? '+ ' : ''}</span><a href="${at.blob(where)}"><code>${escape(file)}</code></a> · `
+      + `<a href="${at.raw(where)}">${escape(k.download)}</a><span class="size">${number(path.bytes)} B · ${number(path.lines)} lines</span></li>`;
   };
-  const clis = p => p.paths.filter(x => x.key.endsWith('-cli')).map(x => `${escape(x.label)} ${number(x.bytes)} B`).join(', ');
+  const cell = (p, language, label) => `<div><span class="lang">${escape(label)}</span>`
+    + `<ol class="paths" data-profile="${p.profile}" data-language="${language}">`
+    + p.paths.filter(x => x.language === language).map((path, i) => step(p, path, i)).join('') + '</ol></div>';
   const b = facts.find(p => p.profile === 'B') ?? facts[0];
-  const runtime = key => code(b.paths.find(x => x.key === key).runtime);
+  const runtime = language => code(b.paths.find(x => x.language === language).runtime);
   const copy = `<section class="section copy" id="copy"><div class="section-intro"><h2>${escape(k.title)}</h2><p>${escape(k.intro)}</p></div>`
     + `<div class="copy-grid"><div class="head">${escape(k.head)}</div>${k.languages.map(([, l]) => `<div class="head">${escape(l)}</div>`).join('')}`
     + facts.map(p => `<div class="row-head">${escape(k.profileNames[p.profile])}</div>${k.languages.map(([key, l]) => cell(p, key, l)).join('')}`).join('')
-    + `</div><p class="fine">${k.sizes} ${facts.map(p => `${p.profile}: ${clis(p)}.`).join(' ')}</p>`
+    + `</div><p class="fine">${k.sizes}</p>`
     + `<pre class="command">${escape(data.copyExample)}</pre>`
     + `<p class="fine">${escape(k.runtime)}: ${k.languages.map(([key, l]) => `${escape(l)} — ${runtime(key)}`).join('. ')}. ${k.curl}</p>`
     + `<p class="fine">${k.license} ${facts.map(p => `${p.profile} <code>${p.revision.slice(0, 12)}…</code>`).join(', ')}. `
