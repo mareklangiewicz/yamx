@@ -76,7 +76,8 @@ function to_scalar(kind, value) {
   if (kind == "str") return typed__write(value)
   if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return typed__reject("E_VALUE", "expected a decimal integer")
-    return typed__int(value)
+    # Writers judge the value: -0 is 0. Only the reader rejects its spelling.
+    return typed__int(value == "-0" ? "0" : value)
   }
   if (kind == "bool") {
     if (value != "true" && value != "false") return typed__reject("E_VALUE", "expected true or false")

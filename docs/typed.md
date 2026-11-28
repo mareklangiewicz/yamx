@@ -39,15 +39,24 @@ path: "C:\\tools"     # string C:\tools
 
 `generate(value, toScalar)` writes:
 
-- null, booleans and integers plain; `-0` is written `0`;
+- null, booleans and integers plain;
 - a string plain exactly when reading it back gives the same string, and
   otherwise double-quoted, escaping only `"` and `\`. Output is canonical, so
-  it is stable after one round, and `parse(generate(v))` equals `v`.
+  it is stable after one round, and `parse(generate(v))` equals `v` by value
+  (`===` in JS, `==` in Lua).
 
-It rejects numbers that are not safe integers (`E_RANGE`), strings outside
-printable ASCII (`E_STRING`) and other values (`E_VALUE`). The core then
-checks the written scalar for the profile (`E_SCALAR`): in [M](minimal.md),
-every string is quoted and only strings can be written.
+Writers judge a number by its value, not its spelling or subtype (#29). A
+value equal to a safe integer is written in its canonical spelling, so `-0` is
+written `0` and a Lua 5.4 float `3.0` is written `3`; neither the JS `-0` sign
+nor the Lua float subtype survives a round trip. Only the reader rejects the
+spelling `-0`, because YAML readers disagree on it.
+
+Error codes follow the cause. `E_RANGE` is a number that is not a safe
+integer, such as `1.5`, NaN or 2^53. `E_STRING` is a string outside printable
+ASCII. `E_VALUE` is anything that is not a typed value: another kind, or a
+malformed record. The core then checks the written scalar for the profile
+(`E_SCALAR`): in [M](minimal.md), every string is quoted and only strings can
+be written.
 
 ## Values in each language
 
@@ -56,11 +65,14 @@ every string is quoted and only strings can be written.
 - **Lua:** strings, booleans, integers and the `typed.null` singleton from
   `require('yamx-typed')`. The range is checked on the digits before
   `tonumber`, and Lua 5.4 gets integer subtypes. An integral float such as
-  `3.0` is written `3`, as in Lua 5.1. See [Lua](lua.md).
+  `3.0` is written `3`, as in Lua 5.1, and reads back as an integer. See
+  [Lua](lua.md).
 - **Shell:** records of kind `str`, `int`, `bool` and `null`; a `str` record
-  holds the exact decoded string, and a `null` record an empty value. A shell
-  `int` record must be a canonical integer spelling: `1.0` is `E_VALUE`, and
-  `-0` is `E_RANGE`, while a native JS or Lua `-0` is written `0`.
+  holds the exact decoded string, and a `null` record an empty value. An
+  `int` record holds an integer spelling, `0`, `-0` or `-?[1-9][0-9]*`, and
+  `-0` is written `0` like a native `-0`. Any other text, such as `1.0`,
+  `1.5` or `+1`, is a malformed record (`E_VALUE`), whereas a native `1.5` is a
+  number outside the range (`E_RANGE`).
 
 ## JSON export
 

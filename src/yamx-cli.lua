@@ -102,9 +102,10 @@ local function leaf(kind, text, line)
     if not (text == '0' or text == '-0' or text:find('^%-?[1-9][0-9]*$')) then fail('E_VALUE', line, 'expected a decimal integer') end
     -- The digits are checked before tonumber can round a Lua 5.1 double.
     local digits = text:gsub('^%-', '')
-    if text == '-0' or #digits > 16 or (#digits == 16 and digits > '9007199254740991') then
+    if #digits > 16 or (#digits == 16 and digits > '9007199254740991') then
       fail('E_RANGE', line, 'integers are limited to +-(2^53-1)')
     end
+    if text == '-0' then return 0 end -- the value 0, as in every writer
     return tonumber(text)
   end
   if kind == 'bool' then

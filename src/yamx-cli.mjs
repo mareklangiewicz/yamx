@@ -68,9 +68,9 @@ function leaf(kind, text, line, isRaw) {
     if (!/^(0|-?[1-9][0-9]*|-0)$/.test(text)) fail('E_VALUE', line, 'expected a decimal integer');
     // The digits are checked before conversion, as the shell typed resolver does.
     const digits = text.replace(/^-/, '');
-    if (text === '-0' || digits.length > 16 || (digits.length === 16 && digits > '9007199254740991'))
+    if (digits.length > 16 || (digits.length === 16 && digits > '9007199254740991'))
       fail('E_RANGE', line, 'integers are limited to +-(2^53-1)');
-    return Number(text);
+    return text === '-0' ? 0 : Number(text); // the value 0, as in every writer
   }
   if (kind === 'bool') return text === 'true' || text === 'false' ? text === 'true' : fail('E_VALUE', line, 'expected true or false');
   if (kind === 'null') return text === '' ? null : fail('E_VALUE', line, 'a null record has an empty value');

@@ -43,7 +43,8 @@ directory. Copy the files from [`dist/minimal`](../dist/minimal) or
   not a value, since it removes table entries. The integer range is
   ±(2^53−1), exact in Lua 5.1 and LuaJIT doubles; it is checked on the digits
   before `tonumber`, and Lua 5.4 gets integer subtypes. `-0` and integral
-  floats such as `3.0` are written as integers (`0`, `3`).
+  floats such as `3.0` are written as integers (`0`, `3`), and read back as
+  integers ([typed](typed.md)).
 
 `generate` rejects untagged tables, holes and extra fields, malformed pairs,
 invalid and duplicate keys, cycles, values the resolver cannot write and

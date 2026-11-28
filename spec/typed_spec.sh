@@ -192,6 +192,16 @@ Describe 'Typed resolver (#25)'
       The stderr should be blank
     End
 
+    It 'writes an int record holding -0 as 0, as the native writers write a native -0'
+      # Writers judge a number by its value (#29); only the reader rejects
+      # the plain spelling -0, because YAML readers disagree on it.
+      Data printf '0|map||\n1|int|zero|-0\n'
+      When call typed generate
+      The status should be success
+      The output should eq 'zero: 0'
+      The stderr should be blank
+    End
+
     It 'rejects an integer beyond the safe range with E_RANGE on its record line'
       Data printf '0|map||\n1|int|ok|1\n1|int|big|9007199254740992\n'
       When call typed generate
@@ -219,7 +229,6 @@ Describe 'Typed resolver (#25)'
         'int' '+1' 'E_VALUE'
         'int' '1.0' 'E_VALUE'
         'int' '' 'E_VALUE'
-        'int' '-0' 'E_RANGE'
         'bool' 'yes' 'E_VALUE'
         'bool' 'True' 'E_VALUE'
         'null' 'x' 'E_VALUE'

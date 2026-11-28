@@ -81,7 +81,7 @@ function to_scalar(kind, value,    digits) {
   } else if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return json__reject("E_VALUE", "expected a decimal integer")
     digits = substr(value, 1, 1) == "-" ? substr(value, 2) : value
-    if (value == "-0" || length(digits) > 16 || (length(digits) == 16 && (digits "") > "9007199254740991"))
+    if (length(digits) > 16 || (length(digits) == 16 && (digits "") > "9007199254740991"))
       return json__reject("E_RANGE", "integers are limited to +-(2^53-1)")
   } else if (kind == "bool") {
     if (value != "true" && value != "false") return json__reject("E_VALUE", "expected true or false")
@@ -113,7 +113,8 @@ function flush(nextdepth, last,    container, children, value, line, d) {
   if (kind == "map") value = children ? "{" : "{}"
   else if (kind == "seq") value = children ? "[" : "[]"
   else if (kind == "null") value = "null"
-  else if (kind == "int" || kind == "bool") value = value_field
+  else if (kind == "int") value = value_field == "-0" ? "0" : value_field
+  else if (kind == "bool") value = value_field
   else value = quote(value_field)
   line = indent(depth) (key != "" ? quote(key) ": " : "") value
   if (children) {

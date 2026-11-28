@@ -132,6 +132,14 @@ Describe 'JSON export add-on (#26)'
       library 'yamx_json "$@"' "$@" "$input"
     }
 
+    It 'exports an int record holding -0 as 0, as typed generate writes it (#29)'
+      Data printf '0|map||\n1|int|zero|-0\n'
+      When call json
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "zero": 0' '}')"
+      The stderr should be blank
+    End
+
     # Late failures prove that nothing reaches stdout before the check passes.
     Context 'values outside the typed range, and invalid records'
       Parameters
