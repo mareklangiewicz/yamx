@@ -1,8 +1,8 @@
 // Scaling workloads for the core (#24), the typed resolver (#25) and JSON
-// export (#26): many records, long keys and values, escape and space runs,
-// and late failures, for validate, parse, generate and json in every target,
-// run through the CLIs. Each workload is a 15 s hang guard; timing alone is
-// not a complexity proof (docs/quality.md).
+// export (#26): many records, long plain and quoted keys and values, escape
+// and space runs, dense UTF-8 (#30) and late failures, for validate, parse,
+// generate and json in every target, run through the CLIs. Each workload is
+// a 15 s hang guard; timing alone is not a complexity proof (docs/quality.md).
 //   node scripts/benchmark.mjs [--full] [--distribution]
 // --distribution measures the standalone CLIs of each profile, each copied
 // alone outside the checkout, and marks their lines `distribution: true`.
@@ -26,9 +26,12 @@ const cli = (profile, language) => isolated ? join(isolated[profile].directory, 
 // validate and parse of raw shapes take none.
 const resolver = (shape, operation) => shape.startsWith('typed-') ? ['--resolver', 'typed']
   : operation === 'generate' || operation === 'json' ? ['--resolver', 'raw'] : [];
+// Typed strings holding LF need another record terminator (#22).
+const terminator = shape => shape === 'typed-controls' ? '\x1e' : '\n';
 const command = (language, run) => (profile, operation, shape) =>
   [...run(join(cli(profile, language), `yamx-cli.${language === 'shell' ? 'sh' : language === 'js' ? 'mjs' : 'lua'}`)),
-    '--profile', profile, ...resolver(shape, operation), operation, input];
+    '--profile', profile, ...resolver(shape, operation),
+    ...(terminator(shape) === '\n' ? [] : ['--rs', terminator(shape)]), operation, input];
 const targets = [
   ...['dash', 'bash', 'zsh'].map(shell => ({ name: shell, args: command('shell', path => [shell, path]) })),
   { name: 'node', args: command('js', path => [process.execPath, path]) },
@@ -52,6 +55,29 @@ function workload(profile, shape, size) {
     const decoded = '"\\'.repeat(size * 8);
     return { yaml: `key: "${'\\"\\\\'.repeat(size * 8)}"\n`, records: `0|map||\n1|str|key|${decoded}\n` };
   }
+  // \n, \t and \r decode to control bytes, travelling in \036 records.
+  if (shape === 'typed-controls') {
+    const decoded = 'a\nb\tc\r'.repeat(size * 8);
+    return { yaml: `key: "${'a\\nb\\tc\\r'.repeat(size * 8)}"\n`, records: `0|map||\x1e1|str|key|${decoded}\x1e` };
+  }
+  // 1 MiB of one quoted line at the full size, with ' #' and ': ' inside.
+  if (shape === 'quoted-long') {
+    const scalar = `"${'x #y: z '.repeat(size * 32)}"`;
+    return { yaml: `key: ${scalar}\n`, records: `0|map||\n1|scalar|key|${scalar}\n` };
+  }
+  // The key ends at the next quote, so ' #' and ': ' inside it are key text.
+  if (shape === 'quoted-key') {
+    const key = `k${'a #b: c'.repeat(size * 4)}`;
+    return { yaml: `"${key}": value\n`, records: `0|map||\n1|scalar|${key}|value\n` };
+  }
+  // Dense 2-, 3- and 4-byte UTF-8: the shell od state machine and the
+  // generate check of written bytes, the JS and Lua character scans.
+  if (shape === 'utf8' || shape === 'typed-utf8') {
+    const text = 'zażółć ✓ 𝄞 '.repeat(size * 8);
+    const kind = shape === 'utf8' ? 'scalar' : 'str';
+    const value = shape === 'utf8' ? `"${text}"` : text;
+    return { yaml: `key: "${text}"\n`, records: `0|map||\n1|${kind}|key|${value}\n` };
+  }
   if (['long-key', 'long-plain', 'escapes', 'spaces', 'comment'].includes(shape)) {
     const key = shape === 'long-key' ? `key_${'x$./-'.repeat(size * 4)}` : 'key';
     const scalar = shape === 'long-plain' ? `a${'b:c#d|e'.repeat(size * 4)}`
@@ -72,17 +98,23 @@ function workload(profile, shape, size) {
 
 // One shape per distinct cost.
 const shapes = {
-  B: ['nested', 'long-key', 'escapes', 'typed-escapes', 'spaces', 'comment', 'late-invalid'],
+  B: ['nested', 'long-key', 'quoted-key', 'escapes', 'quoted-long', 'utf8', 'typed-escapes', 'typed-controls',
+    'typed-utf8', 'spaces', 'comment', 'late-invalid'],
   M: ['many', 'late-duplicate'],
 };
 // The comment shape guards the awk trim (1 MiB at full size), so it runs only
-// where that code lives: the shell library's validate. The comment shape and
-// json, the costliest shell workloads, run only under dash among the shells:
-// their cost is in awk and sort, which every shell runs the same way.
+// where that code lives: the shell library's validate. The comment shape, json
+// and the #30 shapes, the costliest shell workloads, run only under dash among
+// the shells: their cost is in od, awk and sort, which every shell runs the
+// same way. utf8 measures the core's character scans; typed-utf8 adds only the
+// typed write check and JSON export, so it runs generate and json.
 const shells = ['dash', 'bash', 'zsh'];
+const dashOnly = ['quoted-key', 'quoted-long', 'utf8', 'typed-utf8', 'typed-controls'];
 const measured = (target, shape, operation) => {
   if (shape === 'comment') return operation === 'validate' && target.name === 'dash';
-  return operation !== 'json' || target.name === 'dash' || !shells.includes(target.name);
+  if (shape === 'typed-utf8' && !['generate', 'json'].includes(operation)) return false;
+  if (target.name === 'dash' || !shells.includes(target.name)) return true;
+  return operation !== 'json' && !dashOnly.includes(shape);
 };
 // Each target gets its own hang guard; under BusyBox utilities, a shell
 // target took about 100 s of it.
@@ -97,7 +129,8 @@ try {
       for (const size of sizes) {
         const { yaml, records } = workload(profile, shape, size);
         for (const operation of ['validate', 'parse', 'generate', 'json']) {
-          if (operation === 'json' && !['nested', 'many', 'long-key', 'escapes'].includes(shape)) continue;
+          if (operation === 'json' && !['nested', 'many', 'long-key', 'quoted-key', 'escapes', 'typed-controls',
+            'typed-utf8'].includes(shape)) continue;
           if (!measured(target, shape, operation)) continue;
           const text = operation === 'generate' ? records : yaml;
           writeFileSync(input, text);

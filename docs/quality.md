@@ -233,13 +233,15 @@ LuaJIT and zsh with Lua 5.4; the JS mutants run only in the first
 (`--skip-js`).
 
 Scaling workloads (`scripts/benchmark.mjs`) exercise increasing record counts,
-long keys and values, escape and space runs, duplicates and invalid bytes near
-EOF, for validate, parse, generate and json, through the CLIs in every
-required shell, Node and each Lua. The `typed-*` shapes run with the typed
-resolver, the others raw. Among the shells, the json and comment shapes run
-only under dash: their cost is in awk and sort, which every shell runs the
-same way, and under BusyBox utilities they took about half of each shell's
-time. `--distribution` measures the standalone CLIs, marked with
+long plain and quoted keys and values (a 1 MiB quoted line at the full size),
+escape and space runs, typed `\n`, `\t` and `\r` runs carried with `--rs`,
+dense UTF-8, duplicates and invalid bytes near EOF, for validate, parse,
+generate and json, through the CLIs in every required shell, Node and each
+Lua. The `typed-*` shapes run with the typed resolver, the others raw. Among
+the shells, the json and comment shapes and the quoted and UTF-8 shapes of
+#30 run only under dash: their cost is in od, awk and sort, which every shell
+runs the same way, and under BusyBox utilities json and comment took about
+half of each shell's time. `--distribution` measures the standalone CLIs, marked with
 `distribution: true` in the JSONL. Full runs record three samples and report
 the median as JSONL. A workload gets 15 seconds and each target of a driver
 run gets two and a half minutes; a shell target took about 100 s under
