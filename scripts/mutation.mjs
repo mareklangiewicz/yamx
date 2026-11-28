@@ -92,7 +92,7 @@ const report = results => results.map(([kind, r]) => `${kind}: ${r.stdout.slice(
 const standaloneDir = (copy, impl) => join(copy.directory, `${impl === 'js' ? 'js' : impl === 'lua' ? 'lua' : 'shell'}-cli`);
 
 // One run, baselines included, must fit the deep job's budget.
-const withinRun = budgetCheck(`mutation under ${shell} and ${lua}`, deepBudget.mutationRunMs);
+const withinRun = budgetCheck(`mutation run under ${shell} and ${lua}`, deepBudget.mutationRunMs);
 // Clean baselines: every listed check against src/ and every standalone CLI.
 const impls = [...new Set(mutations.map(([, file]) => implementation(file)))];
 for (const impl of impls) {

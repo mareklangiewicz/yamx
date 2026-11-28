@@ -23,13 +23,16 @@ jobs:
           cache: npm
       - name: Install required shells and awks
         run: sudo apt-get update && sudo apt-get install -y dash bash zsh mawk lua5.1 lua5.4 luajit
-      - name: Install ShellCheck 0.11.0, the version scripts/lint.sh pins
+      - name: Install the ShellCheck release scripts/lint.sh pins
+        env:
+          VERSION: 0.11.0
+          SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
         run: |
           archive=$RUNNER_TEMP/shellcheck.tar.gz
-          curl -fsSLo "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz
-          echo "b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6  $archive" | sha256sum -c -
+          curl -fsSLo "$archive" "https://github.com/koalaman/shellcheck/releases/download/v$VERSION/shellcheck-v$VERSION.linux.x86_64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/shellcheck-v$VERSION" >> "$GITHUB_PATH"
       - name: Check out ShellSpec 0.28.1
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -67,13 +70,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: BusyBox portability, native zsh, and complete gate
+      - name: BusyBox portability, native zsh, and the gate without lint
         run: ENGINE=docker sh scripts/portability.sh
   deep:
     runs-on: ubuntu-24.04
-    # Mutations under three shells and two benchmark runs, each with its own
-    # budget in scripts/deep-budget.mjs; test/deep-budget.test.mjs checks that
-    # they fit this timeout.
+    # test/deep-budget.test.mjs checks that the runs' budgets fit.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

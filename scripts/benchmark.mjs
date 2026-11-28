@@ -86,14 +86,13 @@ const measured = (target, shape, operation) => {
 };
 // Each target gets its own hang guard; under BusyBox utilities, a shell
 // target took about 100 s of it.
-const budget = 150000;
 const started = performance.now();
 // The whole run has a budget too, so the deep job fits its timeout.
-const withinRun = budgetCheck(`benchmark${distribution ? ' --distribution' : ''}`, deepBudget.benchmarkRunMs);
+const withinRun = budgetCheck(`benchmark${distribution ? ' --distribution' : ''} run`, deepBudget.benchmarkRunMs);
 let count = 0;
 try {
   for (const target of targets) {
-    const targetStarted = performance.now();
+    const withinTarget = budgetCheck(`${target.name} benchmark target`, 150_000);
     for (const profile of ['B', 'M']) for (const shape of shapes[profile]) {
       for (const size of sizes) {
         const { yaml, records } = workload(profile, shape, size);
@@ -104,7 +103,7 @@ try {
           writeFileSync(input, text);
           const samples = [];
           for (let sample = 0; sample < (full ? 3 : 1); sample++) {
-            if (performance.now() - targetStarted > budget) throw new Error(`${target.name}: benchmark time budget exceeded`);
+            withinTarget();
             withinRun();
             const [command, ...args] = target.args(profile, operation, shape);
             const before = performance.now();

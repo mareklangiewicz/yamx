@@ -202,7 +202,7 @@ authorization. After deploying, `scripts/verify-pages.mjs` polls the live
 ## Deeper loops
 
 ```sh
-sh scripts/portability.sh        # pinned Alpine base, complete gate + BusyBox ash
+sh scripts/portability.sh        # pinned Alpine base, gate without lint + BusyBox ash
 sh scripts/portability.sh --deep # mutations in dash/bash/zsh + full scaling samples
 ```
 

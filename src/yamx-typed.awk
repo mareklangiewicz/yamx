@@ -43,7 +43,6 @@ function typed__string(s) {
 }
 # An int spelling within range: the kind and value, or a rejection.
 function typed__int(s) {
-  if (s == "-0") return typed__reject("E_RANGE", "-0 is not an integer in every reader")
   if (!typed__safe(s)) return typed__reject("E_RANGE", "integers are limited to +-(2^53-1)")
   yamx_kind = "int"
   return s
@@ -58,7 +57,8 @@ function from_scalar(s) {
     yamx_kind = "bool"
     return s
   }
-  if (s ~ /^(0|-?[1-9][0-9]*|-0)$/) return typed__int(s)
+  if (s == "-0") return typed__reject("E_RANGE", "-0 is not an integer in every reader")
+  if (s ~ /^(0|-?[1-9][0-9]*)$/) return typed__int(s)
   if (!typed__plainstring(s))
     return typed__reject("E_SPELLING", "unsupported plain spelling; double-quote a string")
   yamx_kind = "str"
@@ -76,8 +76,7 @@ function to_scalar(kind, value) {
   if (kind == "str") return typed__write(value)
   if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return typed__reject("E_VALUE", "expected a decimal integer")
-    # Writers judge the value: -0 is 0. Only the reader rejects its spelling.
-    return typed__int(value == "-0" ? "0" : value)
+    return typed__int(value == "-0" ? "0" : value) # writers judge the value (#29)
   }
   if (kind == "bool") {
     if (value != "true" && value != "false") return typed__reject("E_VALUE", "expected true or false")
