@@ -37,9 +37,11 @@ export const content = {
 
   playground: {
     title: 'Try the boundaries.',
-    intro: 'Edit an example or paste your own data. See what the selected profile accepts, then take the decoded data to JSON.',
+    intro: 'Edit an example or paste your own data. See what the selected profile accepts, then take the data to JSON. The typed resolver reads null, booleans, integers and strings, and rejects spellings that YAML readers disagree on. The raw resolver keeps every scalar as its exact text, quotes included.',
     profile: 'Profile',
     profileNames: { B: 'B · Balanced', M: 'M · Minimal' },
+    resolver: 'Resolver',
+    resolverNames: { typed: 'typed · values', raw: 'raw · exact text' },
     example: 'Example',
     reset: 'Reset example',
     input: 'YAMX input',
@@ -49,7 +51,7 @@ export const content = {
     copy: 'Copy JSON',
     copied: 'Copied',
     copySelected: 'Selected: press Ctrl+C',
-    valid: profile => `✓ Valid YAM(${profile}) · JSON ready`,
+    valid: (profile, resolver) => `✓ Valid YAM(${profile}) · ${resolver} resolver · JSON ready`,
     lineHint: 'Show this line in the input',
     fixes: { 'final-lf': 'Add final newline' },
     pasted: { crlf: 'The pasted text used CRLF line endings. This editor converted them to LF; YAMX files must use LF, and the command-line tools and libraries reject CRLF.',

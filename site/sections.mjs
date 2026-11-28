@@ -1,6 +1,7 @@
 // Render each content section to an HTML string. The layouts receive these
 // parts and only arrange them. `data` is the build output: the commit the page
 // was built from, the standalone files' facts and the page examples.
+import { RESOLVERS } from './libraries.mjs';
 
 export const SECTIONS = ['hero', 'profiles', 'playground', 'copy', 'boundaries'];
 
@@ -40,6 +41,7 @@ export function renderSections(content, data) {
   const playground = `<section class="section playground" id="playground"><div class="play-header"><div><h2>${escape(g.title)}</h2>`
     + `<p>${escape(g.intro)}</p></div></div><div class="controls">`
     + `<label>${escape(g.profile)}<select id="profile">${profileNames.map(p => `<option value="${p}">${escape(g.profileNames[p])}</option>`).join('')}</select></label>`
+    + `<label>${escape(g.resolver)}<select id="resolver">${RESOLVERS.map(r => `<option value="${r}">${escape(g.resolverNames[r])}</option>`).join('')}</select></label>`
     + `<label>${escape(g.example)}<select id="example"></select></label>`
     + `<button type="button" id="reset" class="quiet">${escape(g.reset)}</button></div>`
     + `<div class="editors"><div class="editor"><div class="editor-head"><label for="source">${escape(g.input)}</label><span id="edited"></span></div>`

@@ -148,7 +148,7 @@ playground that validates and exports JSON in the browser, and repeats the copy
 guide with links pinned to the commit it was built from. Its source is
 [`site/`](site): one shared content model, three alternative layouts and a
 DOM-free playground module, running the exact `dist/*/yamx*.mjs` files with
-the typed resolver. Build it with `node scripts/site.mjs` (output in `_site/`).
+the typed or the raw resolver. Build it with `node scripts/site.mjs` (output in `_site/`).
 Page examples live in [`examples/page`](examples/page) with a manifest the gate
 checks. See [quality discipline](docs/quality.md#web-page) for its checks and
 deployment.

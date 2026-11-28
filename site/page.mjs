@@ -77,6 +77,7 @@ let timer;
 function bindPlayground() {
   const source = $('#source');
   $('#profile').addEventListener('change', event => { playground.selectProfile(event.target.value); sync(); });
+  $('#resolver').addEventListener('change', event => { playground.selectResolver(event.target.value); sync(); });
   $('#example').addEventListener('change', event => { playground.selectExample(event.target.value); sync(); });
   $('#reset').addEventListener('click', () => { playground.reset(); sync(); });
   source.addEventListener('input', () => { playground.edit(source.value); markEdited(); schedule(); });
@@ -91,6 +92,7 @@ function bindPlayground() {
 
 function sync() {
   $('#profile').value = playground.profile;
+  $('#resolver').value = playground.resolver;
   $('#example').innerHTML = playground.examplesFor(playground.profile)
     .map(e => `<option value="${escape(e.id)}">${escape(e.label)}</option>`).join('');
   $('#example').value = playground.exampleId;
@@ -135,7 +137,7 @@ function show(result) {
   copy.textContent = g.copy;
   copy.disabled = result.state !== 'valid';
   output.textContent = result.state === 'valid' ? result.json : '';
-  if (result.state === 'valid') status.textContent = g.valid(playground.profile);
+  if (result.state === 'valid') status.textContent = g.valid(playground.profile, playground.resolver);
   if (result.state === 'deferred') {
     status.textContent = g.deferred(result.size);
     actions.append(button(g.validate, () => evaluate(true)));

@@ -14,7 +14,7 @@ import { root } from '../scripts/distribute.mjs';
 import { layouts } from '../site/layouts/index.mjs';
 import { SECTIONS } from '../site/sections.mjs';
 import { LIVE_LIMIT } from '../site/playground.mjs';
-import { profileLibrary } from '../site/libraries.mjs';
+import { RESOLVERS, profileLibrary } from '../site/libraries.mjs';
 import * as minimal from '../dist/minimal/yamx.mjs';
 import * as minimalTyped from '../dist/minimal/yamx-typed.mjs';
 import * as minimalJson from '../dist/minimal/yamx-json.mjs';
@@ -62,9 +62,10 @@ async function open(query = '', viewport = { width: 1280, height: 900 }, context
 }
 const status = page => page.textContent('#status');
 const output = page => page.textContent('#output');
-async function choose(page, example) {
+async function choose(page, example, resolver) {
   await page.selectOption('#profile', example.profile);
   await page.selectOption('#example', example.id);
+  if (resolver) await page.selectOption('#resolver', resolver);
 }
 
 test('every layout renders every section once without horizontal overflow', async () => {
@@ -73,30 +74,38 @@ test('every layout renders every section once without horizontal overflow', asyn
     const label = `${id} ${viewport.width}px`;
     assert.equal(await page.getAttribute('main', 'class'), `layout-${id}`, label);
     for (const section of SECTIONS) assert.equal(await page.locator(`#${section}`).count(), 1, `${label}: #${section}`);
+    for (const control of ['#profile', '#resolver', '#example']) assert.ok(await page.isVisible(control), `${label}: ${control}`);
+    assert.equal(await page.locator('#copy ol.paths').count(), 6, `${label}: copy paths`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label}: horizontal overflow`);
     await page.context().close();
   }
 });
 
-test('examples produce the libraries’ JSON or their diagnostics', async () => {
+test('examples produce the libraries’ JSON or their diagnostics under each resolver', async () => {
   const page = await open();
   const first = data.examples[0];
   assert.equal(await page.inputValue('#source'), first.text);
-  for (const example of data.examples) {
-    await choose(page, example);
+  assert.equal(await page.inputValue('#resolver'), 'typed', 'typed is the default');
+  const outcomes = new Set();
+  for (const resolver of RESOLVERS) for (const example of data.examples) {
+    const label = `${example.id} ${resolver}`;
+    await choose(page, example, resolver);
     const library = example.profile === 'M' ? M : B;
     let expected;
-    try { expected = { json: library.toJSON(example.text) }; } catch (error) { expected = { error }; }
+    try { expected = { json: library.toJSON(example.text, resolver) }; } catch (error) { expected = { error }; }
+    outcomes.add(`${example.id} ${expected.json ? 'valid' : 'invalid'}`);
     if (expected.json) {
       await page.waitForFunction(json => document.querySelector('#output').textContent === json, expected.json);
-      assert.equal(await page.isDisabled('#copy-json'), false, example.id);
+      assert.equal(await page.isDisabled('#copy-json'), false, label);
+      assert.equal(await status(page), `✓ Valid YAM(${example.profile}) · ${resolver} resolver · JSON ready`, label);
     } else {
       await page.waitForFunction(() => document.querySelector('#status.bad'));
-      assert.equal(await output(page), '', example.id);
-      assert.match(await status(page), new RegExp(`^${expected.error.code} · line ${expected.error.line} · `), example.id);
-      assert.equal(await page.isDisabled('#copy-json'), true, example.id);
+      assert.equal(await output(page), '', label);
+      assert.match(await status(page), new RegExp(`^${expected.error.code} · line ${expected.error.line} · `), label);
+      assert.equal(await page.isDisabled('#copy-json'), true, label);
     }
   }
+  assert.ok(outcomes.has('b-guesses valid') && outcomes.has('b-guesses invalid'), 'an example only typed rejects');
   await page.context().close();
 });
 
@@ -113,6 +122,9 @@ test('edits survive profile, example and layout switches; reset restores', async
   assert.equal(await page.inputValue('#example'), b2.id);
   await page.selectOption('#example', b1.id);
   assert.equal(await page.inputValue('#source'), 'edited: "yes"\n');
+  await page.selectOption('#resolver', 'raw');
+  await page.waitForFunction(() => document.querySelector('#output').textContent.includes('\\"yes\\"'));
+  assert.equal(await page.inputValue('#source'), 'edited: "yes"\n', 'kept across a resolver switch');
   await page.click('#layout-picker button[data-layout="C"]');
   assert.equal(await page.getAttribute('main', 'class'), 'layout-C');
   assert.match(page.url(), /[?&]layout=C\b/);
