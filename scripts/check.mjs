@@ -39,6 +39,7 @@ try {
   run('Page examples, playground logic, layouts and build', process.execPath, ['--test', 'test/site.test.mjs']);
   run('Static checks', 'sh', ['scripts/lint.sh']);
   run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
+  run('Deep job budget', process.execPath, ['--test', 'test/deep-budget.test.mjs']);
   if (!quick) {
     // Skip lists are expected: shell-only groups, and one profile standalone.
     const spec = ['--format', 'progress', '--skip-message', 'quiet', 'spec'];

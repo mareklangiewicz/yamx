@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { budgetCheck, deepBudget } from './deep-budget.mjs';
 import { assemble } from './distribute.mjs';
 import { isolate } from './isolated-distribution.mjs';
 import { profileFolders } from './usage-paths.mjs';
@@ -90,6 +91,8 @@ const passed = results => results.every(([, result]) => result.status === 0);
 const report = results => results.map(([kind, r]) => `${kind}: ${r.stdout.slice(-2000)}\n${r.stderr.slice(-2000)}`).join('\n');
 const standaloneDir = (copy, impl) => join(copy.directory, `${impl === 'js' ? 'js' : impl === 'lua' ? 'lua' : 'shell'}-cli`);
 
+// One run, baselines included, must fit the deep job's budget.
+const withinRun = budgetCheck(`mutation under ${shell} and ${lua}`, deepBudget.mutationRunMs);
 // Clean baselines: every listed check against src/ and every standalone CLI.
 const impls = [...new Set(mutations.map(([, file]) => implementation(file)))];
 for (const impl of impls) {
@@ -107,6 +110,7 @@ for (const impl of impls) {
 
 let survivors = 0;
 for (const [name, file, before, after, checks, profiles] of mutations) {
+  withinRun();
   const directory = mkdtempSync(join(tmpdir(), 'yamx-mutant-'));
   try {
     for (const entry of ['LICENSE', '.shellspec', 'src', 'spec', 'scripts', 'dist'])

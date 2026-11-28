@@ -245,6 +245,13 @@ BusyBox before the json and comment shapes were limited to dash. CI preserves th
 measurements as an artifact. These generous hang guards are gates; relative
 performance thresholds await measurements stable enough to justify them.
 
+Each deep-job run also has a whole-run budget in `scripts/deep-budget.mjs`:
+five minutes per mutation run and per benchmark run, plus a setup allowance.
+`test/deep-budget.test.mjs` checks that the runs `container-check.sh --deep`
+makes fit the job's `timeout-minutes`. After adding a workload, a mutant or a
+driver run, run `sh scripts/portability.sh --deep` before pushing: an exceeded
+budget fails there with its name instead of as a CI timeout.
+
 CI runs fast, Alpine, and deep checks on pushes and pull requests, and weekly to
 expose environment drift. GitHub's runtime job limits bound whole jobs as well.
 Workflow configuration alone does not establish required branch protection.

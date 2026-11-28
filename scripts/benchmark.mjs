@@ -11,6 +11,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { budgetCheck, deepBudget } from './deep-budget.mjs';
 import { isolate } from './isolated-distribution.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -87,6 +88,8 @@ const measured = (target, shape, operation) => {
 // target took about 100 s of it.
 const budget = 150000;
 const started = performance.now();
+// The whole run has a budget too, so the deep job fits its timeout.
+const withinRun = budgetCheck(`benchmark${distribution ? ' --distribution' : ''}`, deepBudget.benchmarkRunMs);
 let count = 0;
 try {
   for (const target of targets) {
@@ -102,6 +105,7 @@ try {
           const samples = [];
           for (let sample = 0; sample < (full ? 3 : 1); sample++) {
             if (performance.now() - targetStarted > budget) throw new Error(`${target.name}: benchmark time budget exceeded`);
+            withinRun();
             const [command, ...args] = target.args(profile, operation, shape);
             const before = performance.now();
             const result = spawnSync(command, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 });
