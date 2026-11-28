@@ -69,42 +69,54 @@ function workload(profile, shape, size) {
   return { yaml, records };
 }
 
-// One shape per distinct cost; the deep job's driver budget is four minutes.
+// One shape per distinct cost.
 const shapes = {
   B: ['nested', 'long-key', 'escapes', 'typed-escapes', 'spaces', 'comment', 'late-invalid'],
   M: ['many', 'late-duplicate'],
 };
 // The comment shape guards the awk trim (1 MiB at full size), so it runs only
-// where that code lives: the shell library's validate.
-const measured = (target, shape, operation) => shape !== 'comment'
-  || (operation === 'validate' && !['node', 'lua5.1', 'luajit', 'lua5.4'].includes(target.name));
+// where that code lives: the shell library's validate. The comment shape and
+// json, the costliest shell workloads, run only under dash among the shells:
+// their cost is in awk and sort, which every shell runs the same way.
+const shells = ['dash', 'bash', 'zsh'];
+const measured = (target, shape, operation) => {
+  if (shape === 'comment') return operation === 'validate' && target.name === 'dash';
+  return operation !== 'json' || target.name === 'dash' || !shells.includes(target.name);
+};
+// Each target gets its own hang guard; under BusyBox utilities, a shell
+// target took about 100 s of it.
+const budget = 150000;
 const started = performance.now();
 let count = 0;
 try {
-  for (const target of targets) for (const profile of ['B', 'M']) for (const shape of shapes[profile]) {
-    for (const size of sizes) {
-      const { yaml, records } = workload(profile, shape, size);
-      for (const operation of ['validate', 'parse', 'generate', 'json']) {
-        if (operation === 'json' && !['nested', 'many', 'long-key', 'escapes'].includes(shape)) continue;
-        if (!measured(target, shape, operation)) continue;
-        const text = operation === 'generate' ? records : yaml;
-        writeFileSync(input, text);
-        const samples = [];
-        for (let sample = 0; sample < (full ? 3 : 1); sample++) {
-          if (performance.now() - started > 240000) throw new Error('benchmark total time budget exceeded');
-          const [command, ...args] = target.args(profile, operation, shape);
-          const before = performance.now();
-          const result = spawnSync(command, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 });
-          if (result.error || result.signal) throw result.error || new Error(`${target.name}: ${result.signal}`);
-          const expected = shape.startsWith('late-') ? 1 : 0;
-          if (result.status !== expected)
-            throw new Error(`${target.name} ${profile} ${shape} ${operation}: exit ${result.status}: ${result.stderr}`);
-          samples.push(performance.now() - before);
+  for (const target of targets) {
+    const targetStarted = performance.now();
+    for (const profile of ['B', 'M']) for (const shape of shapes[profile]) {
+      for (const size of sizes) {
+        const { yaml, records } = workload(profile, shape, size);
+        for (const operation of ['validate', 'parse', 'generate', 'json']) {
+          if (operation === 'json' && !['nested', 'many', 'long-key', 'escapes'].includes(shape)) continue;
+          if (!measured(target, shape, operation)) continue;
+          const text = operation === 'generate' ? records : yaml;
+          writeFileSync(input, text);
+          const samples = [];
+          for (let sample = 0; sample < (full ? 3 : 1); sample++) {
+            if (performance.now() - targetStarted > budget) throw new Error(`${target.name}: benchmark time budget exceeded`);
+            const [command, ...args] = target.args(profile, operation, shape);
+            const before = performance.now();
+            const result = spawnSync(command, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 });
+            if (result.error || result.signal) throw result.error || new Error(`${target.name}: ${result.signal}`);
+            const expected = shape.startsWith('late-') ? 1 : 0;
+            if (result.status !== expected)
+              throw new Error(`${target.name} ${profile} ${shape} ${operation}: exit ${result.status}: ${result.stderr}`);
+            samples.push(performance.now() - before);
+          }
+          samples.sort((a, b) => a - b);
+          console.log(JSON.stringify({ ...(distribution ? { distribution: true } : {}), profile, target: target.name,
+            shape, operation, size,
+            bytes: Buffer.byteLength(text), medianMs: +samples[Math.floor(samples.length / 2)].toFixed(2) }));
+          count++;
         }
-        samples.sort((a, b) => a - b);
-        console.log(JSON.stringify({ ...(distribution ? { distribution: true } : {}), profile, target: target.name, shape, operation, size,
-          bytes: Buffer.byteLength(text), medianMs: +samples[Math.floor(samples.length / 2)].toFixed(2) }));
-        count++;
       }
     }
   }

@@ -225,10 +225,14 @@ Scaling workloads (`scripts/benchmark.mjs`) exercise increasing record counts,
 long keys and values, escape and space runs, duplicates and invalid bytes near
 EOF, for validate, parse, generate and json, through the CLIs in every
 required shell, Node and each Lua. The `typed-*` shapes run with the typed
-resolver, the others raw. `--distribution` measures the standalone CLIs,
-marked with `distribution: true` in the JSONL. Full runs record three samples
-and report the median as JSONL. A workload gets 15 seconds and each driver run
-gets four minutes. CI preserves the
+resolver, the others raw. Among the shells, the json and comment shapes run
+only under dash: their cost is in awk and sort, which every shell runs the
+same way, and under BusyBox utilities they took about half of each shell's
+time. `--distribution` measures the standalone CLIs, marked with
+`distribution: true` in the JSONL. Full runs record three samples and report
+the median as JSONL. A workload gets 15 seconds and each target of a driver
+run gets two and a half minutes; a shell target took about 100 s under
+BusyBox before the json and comment shapes were limited to dash. CI preserves the
 measurements as an artifact. These generous hang guards are gates; relative
 performance thresholds await measurements stable enough to justify them.
 
