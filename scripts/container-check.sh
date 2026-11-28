@@ -18,19 +18,17 @@ cd /work
 apk info -v
 case "${1:-}" in
   --deep)
+    # JS mutants do not depend on the shell or Lua, so only the first run has them.
     for shell in dash bash zsh; do
       case "$shell" in
-        dash) lua=lua5.1 ;;
-        bash) lua=luajit ;;
-        zsh) lua=lua5.4 ;;
+        dash) lua=lua5.1 skip= ;;
+        bash) lua=luajit skip=--skip-js ;;
+        zsh) lua=lua5.4 skip=--skip-js ;;
       esac
-      YAMX_SHELL=$shell YAMX_LUA=$lua node scripts/mutation.mjs
+      YAMX_SHELL=$shell YAMX_LUA=$lua node scripts/mutation.mjs ${skip:+"$skip"}
     done
     node scripts/benchmark.mjs --full > /out/benchmark.jsonl
     node scripts/benchmark.mjs --full --distribution >> /out/benchmark.jsonl
-    node scripts/benchmark-balanced.mjs --full >> /out/benchmark.jsonl
-    node scripts/benchmark-balanced.mjs --full --distribution >> /out/benchmark.jsonl
-    node scripts/benchmark-next.mjs --full >> /out/benchmark.jsonl
     exit 0
     ;;
   '') ;;
@@ -38,5 +36,4 @@ case "${1:-}" in
 esac
 YAMX_BUSYBOX=1 sh scripts/check.sh
 # BusyBox ash + BusyBox od/awk/sort are an additional required environment.
-YAMX_IMPL=shell YAMX_SHELL=/bin/ash "$SHELLSPEC" --format progress spec
-YAMX_SHELL=/bin/ash node --test spec/*.test.mjs
+YAMX_IMPL=shell YAMX_SHELL=/bin/ash "$SHELLSPEC" --format progress --skip-message quiet spec

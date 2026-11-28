@@ -1,133 +1,142 @@
-// Small reviewed fault catalogue; each mutant gets its own disposable checkout.
+// A small reviewed fault catalogue: each mutant gets its own disposable copy
+// of the checkout, and must fail the checks named for it, both against src/
+// and against the standalone files it is assembled into.
+//   YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs [--skip-js] [--only TEXT]
+// --skip-js leaves out the JS mutants, which do not depend on the shell or
+// Lua under test; the deep job runs them once. --only keeps the mutants whose
+// name includes TEXT, for checking a new or changed entry.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { assemble } from './distribute.mjs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assemble } from './distribute.mjs';
+import { isolate } from './isolated-distribution.mjs';
+import { profileFolders } from './usage-paths.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const shell = process.env.YAMX_SHELL || 'dash';
+const lua = process.env.YAMX_LUA || 'lua5.1';
+const skipJs = process.argv.includes('--skip-js');
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
+const shellspec = process.env.SHELLSPEC ? resolve(process.env.SHELLSPEC)
+  : existsSync(join(root, '.tools/shellspec/shellspec')) ? join(root, '.tools/shellspec/shellspec') : 'shellspec';
+
+// [name, file, before, after, checks, profiles]. Checks are ShellSpec files
+// under spec/, plus 'api' (spec/api.test.mjs) or 'lua-api' (spec/lua_api.lua)
+// against src/ only. Profiles are the standalone profiles whose shared
+// specification must catch the fault through the CLI; native-value guards
+// have no record form, so they list none.
 const mutations = [
-  ['Lua byte gate', 'src/yamx.lua', 'if bad then', 'if false then'],
-  ['Lua null preservation', 'src/yamx.lua', "elseif n.kind == 'null' then value = M.null", "elseif n.kind == 'null' then value = false"],
-  ['Lua partial output', 'src/cli.lua', "local output = ''", "io.stdout:write('leak\\n'); local output = ''"],
-  ['Lua duplicate keys', 'src/yamx.lua', 'if seen[key] then', 'if false then'],
-  ['Lua sparse lists', 'src/yamx.lua', 'if largest ~= count then', 'if false then'],
-  ['B Lua duplicate keys', 'src/yamx.lua', 'if parent.keys[key] then', 'if false then'],
-  ['B Lua scalar types', 'src/yamx.lua', "return 'bool', value", "return 'str', value"],
-  ['B Lua apostrophe encoding', 'src/yamx.lua', `value:gsub("'", "''")`, 'value'],
+  ['shell duplicate keys', 'src/yamx.sh', '$1 == parent && $2 == previous {', '$1 == parent && 0 {', ['core_spec.sh'], ['M', 'B']],
+  ['shell map scopes', 'src/yamx.sh', 'print _ids[depth - 1] "\\t" key', 'print 0 "\\t" key', ['cli_spec.sh'], ['B']],
+  ['shell NUL acceptance', 'src/yamx.sh', '!(last >= 32 && last <= 126)', '!(last == 0 || (last >= 32 && last <= 126))', ['core_spec.sh'], ['B']],
+  ['shell partial output', 'src/yamx.sh', 'od -A n -t u1', 'printf "leak\\n"; od -A n -t u1', ['core_spec.sh'], ['M', 'B']],
+  ['shell wrong error line', 'src/yamx.sh', 'BEGIN { line = 1 }', 'BEGIN { line = 2 }', ['core_spec.sh'], ['B']],
+  ['shell depth limit', 'src/yamx.sh', 'if (_depth > 32)', 'if (0)', ['core_spec.sh'], ['B']],
+  ['shell comment trim', 'src/yamx.sh', '_rtrim(substr(value, 1, hash - 1))', 'substr(value, 1, hash - 1)', ['core_spec.sh'], ['B']],
+  ['shell M scalar check', 'src/yamx.sh', 'if (_profile == "M") return text ~ /^"[^"\\\\]*"$/', 'if (_profile == "M") return 1', ['core_spec.sh'], ['M']],
+  ['shell typed quote decoding', 'src/yamx-typed.awk', 'gsub(/\\\\"/, "\\"", s)', 's = s', ['typed_spec.sh'], ['B']],
+  ['shell typed safe range', 'src/yamx-typed.awk', 'length(digits) < 16 ||', 'length(digits) < 17 ||', ['typed_spec.sh'], ['B']],
+  ['shell typed Norway words', 'src/yamx-typed.awk', 'lower == "yes" || lower == "no" ||', 'lower == "no" ||', ['typed_spec.sh'], ['B']],
+  ['shell JSON backslash escaping', 'src/yamx-json.sh', 'gsub(/[\\\\"]/, "\\\\\\\\&", text)', 'gsub(/["]/, "\\\\\\\\&", text)', ['json_spec.sh'], ['B']],
+  ['shell JSON closings', 'src/yamx-json.sh', 'd >= nextdepth; d--', 'd > nextdepth; d--', ['json_spec.sh'], ['B']],
+  ['shell CLI typed resolver', 'src/yamx-cli.sh', 'typed) resolver=$directory/yamx-typed.awk', 'typed) resolver=raw', ['typed_spec.sh'], ['M', 'B']],
 
-  ['shell duplicate keys', 'src/yamx.sh', '[ -z "$number" ] || fail E_DUPLICATE', ': || fail E_DUPLICATE'],
-  ['shell NUL acceptance', 'src/yamx.sh', '!(last >= 32 && last <= 126)', '!(last == 0 || (last >= 32 && last <= 126))'],
-  ['shell value corruption', 'src/yamx.sh', String.raw`printf "%s\t%s\n", key, value`, String.raw`printf "%s\t%sx\n", key, value`],
-  ['shell partial output', 'src/yamx.sh', 'od -A n', 'printf "leak\\n"; od -A n'],
-  ['shell wrong error line', 'src/yamx.sh', 'BEGIN { line = 1 }', 'BEGIN { line = 2 }'],
-  ['JS duplicate keys', 'src/minimal.mjs', "if (seen.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'"],
-  ['JS NUL acceptance', 'src/common.mjs', '!(code >= 32 && code <= 126)', '!(code === 0 || (code >= 32 && code <= 126))'],
-  ['JS significant spaces', 'src/minimal.mjs', 'return [key, value];', 'return [key, value.trim()];'],
-  ['JS sparse arrays', 'src/minimal.mjs', 'Array.from(entries, (entry, index) => {', 'entries.map((entry, index) => {'],
-  ['JS partial output', 'src/cli.mjs', 'let result = \x27\x27;', 'process.stdout.write("leak\\n"); let result = \x27\x27;'],
-  ['B shell apostrophe decoding', 'src/balanced.awk', 'gsub(/\\047\\047/, "\\047", quoted)', 'gsub(/\\047\\047/, "", quoted)'],
-  ['B shell depth limit', 'src/balanced.awk', 'if (depth > 32)', 'if (0)'],
-  ['B shell map scopes', 'src/balanced.awk', 'parent = ids[depth - 1]', 'parent = 0'],
-  ['B JS duplicate keys', 'src/balanced.mjs', "if (parent.keys.has(key))", 'if (false)'],
-  ['B JS scalar types', 'src/balanced.mjs', "return ['bool', value]", "return ['str', value]"],
-  ['B JS apostrophe encoding', 'src/balanced.mjs', `value.replaceAll("'", "''")`, 'value'],
-  ['JS wrong error line', 'src/common.mjs', 'this.line = line;', 'this.line = line + 1;'],
-  ['JS JSON backslash escaping', 'src/common.mjs', String.raw`text.replace(/["\\]/g,`, 'text.replace(/["]/g,'],
-  ['shell JSON backslash escaping', 'src/yamx.sh', String.raw`      if (i > 1) printf "\\\\"`, String.raw`      if (i > 1) printf "\\"`],
-  ['B shell JSON closings', 'src/balanced.awk', 'for (d = saveddepth - 1; d >= last; d--)', 'for (d = saveddepth - 1; d > last; d--)'],
-  ['Lua JSON separators', 'src/yamx.lua', "out[#out + 1] = after and line .. ',' or line", 'out[#out + 1] = line'],
-];
+  ['JS duplicate keys', 'src/yamx.mjs', "if (frame.node.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'", ['core_spec.sh'], ['B']],
+  ['JS NUL acceptance', 'src/yamx.mjs', 'else if (code < 32 || code > 126)', 'else if ((code < 32 && code !== 0) || code > 126)', ['core_spec.sh'], ['B']],
+  // The CLIs print the message, so only the API sees the line property.
+  ['JS wrong error line', 'src/yamx.mjs', 'this.line = line;', 'this.line = line + 1;', ['api'], []],
+  ['JS sparse arrays', 'src/yamx.mjs', 'if (!Object.hasOwn(node, i))', 'if (false)', ['api'], []],
+  ['JS cycles', 'src/yamx.mjs', 'if (ancestors.has(node))', 'if (false)', ['api'], []],
+  ['JS typed escapes', 'src/yamx-typed.mjs', "c === '\"' || c === '\\\\' ? c", "c === '\"' || c === '\\\\' || c === 'n' ? c", ['typed_spec.sh'], ['B']],
+  ['JS typed case forms', 'src/yamx-typed.mjs', '!excluded.has(text.toLowerCase())', '!excluded.has(text)', ['typed_spec.sh'], ['B']],
+  ['JS JSON backslash escaping', 'src/yamx-json.mjs', 'text.replace(/[\\\\"]/g,', 'text.replace(/["]/g,', ['json_spec.sh'], ['B']],
+  ['JS CLI record duplicates', 'src/yamx-cli.mjs', "if (parent.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'", ['cli_spec.sh'], ['B']],
+  ['JS CLI partial output', 'src/yamx-cli.mjs', "let output = '';", "process.stdout.write('leak\\n'); let output = '';", ['core_spec.sh'], ['M', 'B']],
 
-function test(directory, label) {
-  const minimal = ['spec/api.test.mjs', 'spec/cli.test.mjs', 'spec/generated.test.mjs', 'spec/interop.test.mjs'];
-  // The baseline exercises the broad suite. Each reviewed fault is then
-  // checked by interface/CLI assertions; repeating 512 byte subprocesses per
-  // mutant adds no detection evidence. All listed faults must still be caught
-  // in both the maintained interface and applicable standalone artifacts.
-  const specs = label.includes('Lua') ? ['spec/lua.test.mjs'] : label === 'baseline' ? ['spec/lua.test.mjs', 'spec/balanced.test.mjs', ...minimal]
-    : label.startsWith('B ') ? ['spec/balanced.test.mjs'] : ['spec/api.test.mjs', 'spec/cli.test.mjs'];
-  const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...specs], {
-    cwd: directory, env: { ...process.env, YAMX_SHELL: shell }, encoding: 'utf8',
-    timeout: 60000, maxBuffer: 4 * 1024 * 1024,
-  });
-  // Crashes/timeouts are infrastructure failures, never evidence of detection.
-  if (result.error || result.signal) throw result.error || new Error(`${label}: ${result.signal}`);
-  return result;
+  ['Lua duplicate keys', 'src/yamx.lua', "if frame.keys[key] then fail('E_DUPLICATE'", "if false then fail('E_DUPLICATE'", ['core_spec.sh'], ['B']],
+  ['Lua byte gate', 'src/yamx.lua', "local bad = text:find('[^\\32-\\126\\n]')", "local bad = text:find('[^\\9-\\126\\n]')", ['core_spec.sh'], ['B']],
+  ['Lua sparse lists', 'src/yamx.lua', 'if largest ~= count then', 'if false then', ['lua-api'], []],
+  ['Lua typed null', 'src/yamx-typed.lua', 'local words = { null = M.null,', 'local words = { null = false,', ['typed_spec.sh'], ['B']],
+  ['Lua typed safe range', 'src/yamx-typed.lua', 'return #digits < 16 or', 'return #digits < 17 or', ['typed_spec.sh'], ['B']],
+  ['Lua JSON separators', 'src/yamx-json.lua', "i < #value and ',\\n' or '\\n'", "'\\n'", ['json_spec.sh'], ['B']],
+  ['Lua CLI TAB records', 'src/yamx-cli.lua', "sep == '\\t' and '[^\\32-\\126\\n\\t]' or '[^\\32-\\126\\n]'", "'[^\\32-\\126\\n\\t]'", ['cli_spec.sh'], ['B']],
+].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));
+
+const implementation = file => file.endsWith('.mjs') ? 'js' : file.endsWith('.lua') ? 'lua' : 'shell';
+const specEnv = impl => impl === 'js' ? { YAMX_IMPL: 'js' } : impl === 'lua' ? { YAMX_IMPL: 'lua', YAMX_LUA: lua }
+  : { YAMX_IMPL: 'shell', YAMX_SHELL: shell };
+// Run checks in a checkout copy; extra selects a standalone CLI directory.
+function run(directory, impl, checks, extra = {}) {
+  const results = [];
+  const specs = checks.filter(check => check.endsWith('.sh')).map(name => `spec/${name}`);
+  const options = { cwd: directory, encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 };
+  if (specs.length) results.push(['shellspec', spawnSync(shellspec, ['--format', 'progress', '--skip-message', 'quiet', ...specs],
+    { ...options, env: { ...process.env, ...specEnv(impl), ...extra } })]);
+  if (checks.includes('api') && !extra.YAMX_DIR) results.push(['api', spawnSync(process.execPath, ['--test', 'spec/api.test.mjs'], options)]);
+  if (checks.includes('lua-api') && !extra.YAMX_DIR) results.push(['lua-api', spawnSync(lua, ['spec/lua_api.lua'], options)]);
+  for (const [, result] of results)
+    // Crashes and timeouts are infrastructure failures, never evidence of detection.
+    if (result.error || result.signal) throw result.error || new Error(`check ${result.signal}`);
+  return results;
 }
-const baseline = test(root, 'baseline');
-if (baseline.status !== 0) {
-  console.error(baseline.stdout, baseline.stderr);
-  throw new Error('Clean baseline must pass before mutation testing');
+// A detection is a failed assertion, not a crashed check.
+const detected = ([kind, result]) => result.status !== 0 && (kind === 'shellspec'
+  ? /\d+ examples?, [1-9]\d* failures?/.test(result.stdout)
+  : kind === 'api' ? /ERR_ASSERTION|AssertionError/.test(result.stdout + result.stderr)
+    : /lua_api\.lua:\d+:/.test(result.stderr));
+const passed = results => results.every(([, result]) => result.status === 0);
+const report = results => results.map(([kind, r]) => `${kind}: ${r.stdout.slice(-2000)}\n${r.stderr.slice(-2000)}`).join('\n');
+const standaloneDir = (copy, impl) => join(copy.directory, `${impl === 'js' ? 'js' : impl === 'lua' ? 'lua' : 'shell'}-cli`);
+
+// Clean baselines: every listed check against src/ and every standalone CLI.
+const impls = [...new Set(mutations.map(([, file]) => implementation(file)))];
+for (const impl of impls) {
+  const checks = [...new Set(mutations.filter(([, file]) => implementation(file) === impl).flatMap(m => m[4]))];
+  const baseline = run(root, impl, checks);
+  if (!passed(baseline)) throw new Error(`Clean ${impl} baseline must pass:\n${report(baseline)}`);
+  for (const profile of ['M', 'B']) {
+    const copy = isolate(root, profile);
+    try {
+      const standalone = run(root, impl, checks, { YAMX_DIR: standaloneDir(copy, impl), YAMX_PROFILE: profile });
+      if (!passed(standalone)) throw new Error(`Clean standalone ${profile} ${impl} baseline must pass:\n${report(standalone)}`);
+    } finally { copy.close(); }
+  }
 }
-function profilesFor(name, file) {
-  if (name.startsWith('B ') || name === 'Lua null preservation') return ['B'];
-  if (file === 'src/minimal.mjs' || name === 'Lua duplicate keys' || name === 'shell value corruption' || name === 'shell JSON backslash escaping') return ['M'];
-  return ['M', 'B']; // Byte gates, diagnostics, dense lists, I/O and key sorting are shared.
-}
-function standalone(directory, profile, name) {
-  const result = spawnSync(process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--quick'], {
-    cwd: directory, env: { ...process.env, YAMX_SHELL: shell, YAMX_MUTATION: name },
-    encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024,
-  });
-  if (result.error || result.signal) throw result.error || new Error(`${name}: ${result.signal}`);
-  return result;
-}
-for (const profile of ['M', 'B']) {
-  const baseline = standalone(root, profile, 'baseline');
-  if (baseline.status !== 0) throw new Error(`Standalone ${profile} baseline must pass: ${baseline.stdout}\n${baseline.stderr}`);
-}
+
 let survivors = 0;
-for (const [name, file, before, after] of mutations) {
+for (const [name, file, before, after, checks, profiles] of mutations) {
   const directory = mkdtempSync(join(tmpdir(), 'yamx-mutant-'));
   try {
-    for (const folder of ['LICENSE', 'src', 'spec', 'examples', 'scripts', 'dist']) cpSync(join(root, folder), join(directory, folder), { recursive: true });
+    for (const entry of ['LICENSE', '.shellspec', 'src', 'spec', 'scripts', 'dist'])
+      cpSync(join(root, entry), join(directory, entry), { recursive: true });
     symlinkSync(join(root, 'node_modules'), join(directory, 'node_modules'), 'dir');
     const path = join(directory, file);
     const source = readFileSync(path, 'utf8');
-    const occurrences = source.split(before).length - 1;
-    if (!occurrences) throw new Error(`Stale mutation: ${name}`);
+    if (!source.includes(before)) throw new Error(`Stale mutation: ${name}`);
     // Some faults affect both parse and generate; replace every matching site.
     writeFileSync(path, source.replaceAll(before, after));
-    const syntax = file.endsWith('.lua')
-      ? spawnSync('lua5.1', ['-e', `assert(loadfile(${JSON.stringify(path)}))`], { timeout: 5000, encoding: 'utf8' })
-      : file.endsWith('.awk')
-      ? spawnSync('awk', ['-v', 'operation=generate', '-f', path], {
-        input: '0\tmap\t\t\n', timeout: 5000, encoding: 'utf8',
-        env: { ...process.env, YAMX_KEYS: join(directory, 'keys'), YAMX_ERROR: join(directory, 'error') },
-      })
-      : spawnSync(file.endsWith('.sh') ? shell : process.execPath,
-        [file.endsWith('.sh') ? '-n' : '--check', path], { timeout: 5000, encoding: 'utf8' });
+    const impl = implementation(file);
+    const syntax = impl === 'lua' ? spawnSync(lua, ['-e', `assert(loadfile(${JSON.stringify(path)}))`], { encoding: 'utf8' })
+      : impl === 'js' ? spawnSync(process.execPath, ['--check', path], { encoding: 'utf8' })
+        : file.endsWith('.sh') ? spawnSync(shell, ['-n', path], { encoding: 'utf8' }) : { status: 0 };
     if (syntax.error || syntax.status !== 0) throw new Error(`Invalid mutant ${name}: ${syntax.stderr}`);
-    const profiles = profilesFor(name, file);
-    for (const profile of ['M', 'B']) {
-      const folder = profile === 'M' ? 'minimal' : 'balanced';
-      for (const [artifact, source] of assemble(directory, profile)) writeFileSync(join(directory, 'dist', folder, artifact), source);
-      if (!profiles.includes(profile)) continue;
-      const extension = file.endsWith('.lua') ? 'lua' : file.endsWith('.mjs') ? 'mjs' : 'sh';
-      const artifact = join(directory, 'dist', folder, file.includes('cli.') ? `cli.${extension}` : `yamx.${extension}`);
-      const checked = extension === 'lua'
-        ? spawnSync('lua5.1', ['-e', `assert(loadfile(${JSON.stringify(artifact)}))`], { timeout: 5000, encoding: 'utf8' })
-        : spawnSync(extension === 'sh' ? shell : process.execPath,
-          [extension === 'sh' ? '-n' : '--check', artifact], { timeout: 5000, encoding: 'utf8' });
-      if (checked.error || checked.signal || checked.status !== 0)
-        throw new Error(`Invalid standalone ${profile} mutant ${name}: ${checked.stderr}`);
+    for (const [profile, folder] of Object.entries(profileFolders))
+      for (const [artifact, text] of assemble(directory, profile)) writeFileSync(join(directory, 'dist', folder, artifact), text);
+    const results = run(directory, impl, checks);
+    if (results.some(r => r[1].status !== 0 && !detected(r)))
+      throw new Error(`Mutant ${name} failed without an assertion; investigate infrastructure:\n${report(results)}`);
+    if (!results.some(detected)) { survivors++; console.error(`SURVIVED: ${name}`); continue; }
+    for (const profile of profiles) {
+      const copy = isolate(directory, profile);
+      try {
+        const standalone = run(directory, impl, checks, { YAMX_DIR: standaloneDir(copy, impl), YAMX_PROFILE: profile });
+        if (!standalone.some(detected)) throw new Error(`Standalone ${profile} mutant ${name} not detected:\n${report(standalone)}`);
+      } finally { copy.close(); }
     }
-    const result = test(directory, name);
-    if (result.status === 0) { survivors++; console.error(`SURVIVED: ${name}`); }
-    else {
-      if (!/ERR_ASSERTION/.test(result.stdout + result.stderr))
-        throw new Error(`Mutant ${name} failed without an assertion; investigate infrastructure:\n${result.stdout}\n${result.stderr}`);
-      for (const profile of profiles) {
-        const isolated = standalone(directory, profile, name);
-        if (isolated.status === 0 || !/ERR_ASSERTION/.test(isolated.stdout + isolated.stderr))
-          throw new Error(`Standalone ${profile} mutant ${name} not detected by an assertion:\n${isolated.stdout}\n${isolated.stderr}`);
-      }
-      console.log(`DETECTED (standalone ${profiles.join('+')} too): ${name}`);
-    }
+    console.log(`DETECTED${profiles.length ? ` (standalone ${profiles.join('+')} too)` : ''}: ${name}`);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
-console.log(`${mutations.length - survivors}/${mutations.length} faults detected under ${shell}`);
+console.log(`${mutations.length - survivors}/${mutations.length} faults detected under ${shell} and ${lua}${skipJs ? ', JS skipped' : ''}`);
 process.exitCode = survivors ? 1 : 0;

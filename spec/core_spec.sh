@@ -264,9 +264,13 @@ Describe 'Core parser and raw resolver (#24)'
   Describe 'bytes'
     Skip if 'YAM(B) examples' without_b
     Context 'unsupported bytes'
+      # Printable ASCII and LF only: no TAB, CR, NUL, DEL or UTF-8.
       Parameters
         'a: x\tb\n' 'E_CHARACTER line 1:'
         'a: x\nb: y\r\n' 'E_CHARACTER line 2:'
+        'a: x\nb: y\0z\n' 'E_CHARACTER line 2:'
+        'a: x\0177\n' 'E_CHARACTER line 1:'
+        'a: caf\0303\0251\n' 'E_CHARACTER line 1:'
         'a: x\nb: y' 'E_NEWLINE line 2:'
         '' 'E_EMPTY line 1:'
       End
