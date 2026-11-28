@@ -57,18 +57,61 @@ Describe 'Typed resolver (#25)'
       The stderr should be blank
     End
 
+    It 'decodes \t and \r to TAB and CR, keeps UTF-8 and reads an escaped backslash before n as text (#22)'
+      # The document holds the escapes as text; only the UTF-8 is raw bytes.
+      utf8_doc() {
+        printf '%s\n' 'tab: "a\tb"' 'cr: "a\rb"' "cafe: \"caf$(printf '\303\251') \\\"ok\\\"\"" 'text: "C:\\new\\table"' |
+          typed parse
+      }
+      When call utf8_doc
+      The status should be success
+      The output should eq "$(printf '%b' '0|map||\n1|str|tab|a\tb\n1|str|cr|a\rb\n1|str|cafe|caf\0303\0251 "ok"\n' \
+        '1|str|text|C:\\new\\table')"
+      The stderr should be blank
+    End
+
+    It 'validates \n, which only a record cannot hold under the LF terminator (#22)'
+      Data
+        #|ok: 1
+        #|text: "a\nb"
+      End
+      When call typed validate
+      The status should be success
+      The output should be blank
+    End
+
+    It 'refuses to write a record whose value holds an LF, with E_RECORD on its input line'
+      Data
+        #|ok: 1
+        #|text: "a\nb"
+      End
+      When call typed parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_RECORD line 2:'
+    End
   End
 
-  Context 'escapes other than \" and \\'
+  Context 'escapes other than \" \\ \n \t and \r'
     Skip if 'YAM(B) examples' without_b
-    # Decoded strings are printable ASCII only (#18 amendment), so every
-    # language holds the same strings; read LF or TAB with the raw resolver.
+    # The other YAML escapes wait for a real need (#22): \N, \L and \P would
+    # write refused characters, and the control escapes cannot travel through
+    # sh and awk.
     Parameters
-      '\n'
-      '\t'
+      '\N'
+      '\L'
+      '\P'
+      '\0'
+      '\a'
+      '\b'
+      '\e'
+      '\v'
+      '\f'
+      '\_'
       '\/'
       '\u0041'
       '\x41'
+      '\U00000041'
       '\q'
       '\ '
     End
@@ -173,6 +216,16 @@ Describe 'Typed resolver (#25)'
       The stderr should be blank
     End
 
+    It 'quotes TAB, CR and UTF-8 strings, with raw UTF-8 and only the five escapes (#22)'
+      Data printf '%b' '0|map||\n' '1|str|tab|a\tb\n' '1|str|cr|a\rb\n' '1|str|cafe|caf\0303\0251\n' \
+        '1|str|text|"x" C:\\new\n'
+      When call typed generate
+      The status should be success
+      The output should eq "$(printf '%b' 'tab: "a\\tb"\n' 'cr: "a\\rb"\n' 'cafe: "caf\0303\0251"\n' \
+        'text: "\\"x\\" C:\\\\new"')"
+      The stderr should be blank
+    End
+
     It 'writes integers, booleans and null plain, in nested collections'
       Data
         #|0|map||
@@ -242,14 +295,13 @@ Describe 'Typed resolver (#25)'
       End
     End
 
-    It 'rejects a string with a TAB, which only a TAB separator lets through, with E_STRING'
+    It 'keeps a TAB inside the last field of TAB-separated records, and writes it as \t (#22)'
       tab_string() {
         printf '0\tmap\t\t\n1\tstr\tv\ta\tb\n' | typed generate --sep "$(printf '\t')"
       }
       When call tab_string
-      The status should eq 1
-      The output should be blank
-      The stderr should start with 'E_STRING line 2:'
+      The status should be success
+      The output should eq 'v: "a\tb"'
     End
 
     It 'reads and writes with any separator, keeping it inside a string'

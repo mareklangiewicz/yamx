@@ -164,16 +164,24 @@ end
 -- 9007199254740993 rounds to 2^53 as a Lua 5.1 double; the digits are checked first.
 fails('E_RANGE', 3, 'a[2]', yamx.parse, 'a:\n  - 1\n  - 9007199254740993\n', typed.from_scalar)
 fails('E_SPELLING', 1, 'a', yamx.parse, 'a: No\n', typed.from_scalar)
-fails('E_ESCAPE', 1, 'a', yamx.parse, 'a: "\\t"\n', typed.from_scalar)
+-- The five escapes, and UTF-8 kept as it is (#22).
+value = yamx.parse('a: "1\\n2\\t3\\r4\\\\n"\nb: "caf\195\169"\n', typed.from_scalar)
+assert(value[1][2] == '1\n2\t3\r4\\n' and value[2][2] == 'caf\195\169')
+for _, escape in ipairs({ '\\N', '\\L', '\\P', '\\0', '\\e', '\\x41', '\\u0041' }) do
+  fails('E_ESCAPE', 1, 'a', yamx.parse, 'a: "x' .. escape .. '"\n', typed.from_scalar)
+end
 
 assert(yamx.generate(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'q', 'no' } }), typed.to_scalar)
   == 'z: 0\nf: 3\nu: null\nq: "no"\n', 'integral floats are integers; -0 is written 0')
 for _, v in ipairs({ 1.5, 0 / 0, math.huge, -math.huge, 2 ^ 53, -2 ^ 53 }) do
   fails('E_RANGE', 4, 'v[1]', yamx.generate, map({ { 'a', 1 }, { 'v', seq({ v }) } }), typed.to_scalar)
 end
-for _, v in ipairs({ 'a\nb', 'a\tb', 'caf\195\169', '\0' }) do
+-- Bytes the core refuses, and controls other than LF, TAB and CR (#22).
+for _, v in ipairs({ '\194\133', '\226\128\168', '\239\187\191', '\237\160\128', '\195', '\0', '\27', '\127' }) do
   fails('E_STRING', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
 end
+assert(yamx.generate(map({ { 'v', 'a\nb\tc\rd' }, { 'w', 'caf\195\169' }, { 'x', '"\\' } }), typed.to_scalar)
+  == 'v: "a\\nb\\tc\\rd"\nw: "caf\195\169"\nx: "\\"\\\\"\n')
 for _, v in ipairs({ print, coroutine.create(function() end), io.stdout, {}, setmetatable({}, {}) }) do
   fails('E_VALUE', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
 end
@@ -198,7 +206,9 @@ assert(json.to_json(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'e', seq
 assert(json.to_json(yamx.parse('a: "x"\n')) == '{\n  "a": "\\"x\\""\n}\n', 'raw values are strings')
 assert(json.to_json(map()) == '{}\n' and json.to_json(seq()) == '[]\n')
 fails('E_RANGE', 4, 'v[1]', json.to_json, map({ { 'a', 1 }, { 'v', seq({ 1.5 }) } }))
-fails('E_STRING', 2, 'v', json.to_json, map({ { 'v', 'caf\195\169' } }))
+fails('E_STRING', 2, 'v', json.to_json, map({ { 'v', '\194\133' } }))
+-- UTF-8 raw; LF, TAB and CR escaped (#22).
+assert(json.to_json(map({ { 'v', 'a\nb\tc\rd caf\195\169' } })) == '{\n  "v": "a\\nb\\tc\\rd caf\195\169"\n}\n')
 fails('E_VALUE', 2, 'v', json.to_json, map({ { 'v', {} } }))
 fails('E_DUPLICATE', 3, 'a', json.to_json, map({ { 'a', 1 }, { 'a', 2 } }))
 -- The null that to_json knows is the one require('yamx-typed') shares.

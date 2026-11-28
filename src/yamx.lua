@@ -128,13 +128,13 @@ local function utf8_length(text, at)
   return nil
 end
 -- @balanced-end
--- The one character rule (#22): printable ASCII and LF, TAB only when asked
--- (for TAB-separated records), and in B the accepted UTF-8 characters,
+-- The one character rule (#22): printable ASCII and LF, TAB and CR only in
+-- records (which carry typed strings), and in B the accepted UTF-8 characters,
 -- which the parser then admits only inside double-quoted scalars. Returns
 -- the byte index of the first unsupported byte, or nil.
-function M.unsupported_byte(text, tab, profile)
+function M.unsupported_byte(text, records, profile)
   profile = check_profile(profile)
-  local class = tab and '[^\9\10\32-\126]' or '[^\10\32-\126]'
+  local class = records and '[^\9\10\13\32-\126]' or '[^\10\32-\126]'
   local at = text:find(class)
 -- @balanced-begin
   while at and profile == 'B' do

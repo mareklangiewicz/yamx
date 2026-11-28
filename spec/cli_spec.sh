@@ -204,11 +204,21 @@ RESOLVER
       The output should eq "$(printf '%s\n' 'items:' '  - x')"
     End
 
-    It 'rejects TAB inside records separated by something else'
-      Data printf '0|map||\n1|scalar|a|x\ty\n'
-      When call cli_input generate --resolver raw
-      The status should eq 1
-      The stderr should start with 'E_CHARACTER line 2:'
+    Context 'TAB and CR in records (#22)'
+      # Records carry them for typed strings; a raw scalar or a key holding
+      # one is left to the scalar and key checks.
+      Parameters
+        '1|scalar|a|x\ty' 'E_SCALAR line 2:'
+        '1|scalar|a|x\ry' 'E_SCALAR line 2:'
+        '1|scalar|a\tb|"x"' 'E_KEY line 2:'
+      End
+      It "rejects <$1> with $2"
+        Data printf '%b' '0|map||\n' "$1\\n"
+        When call cli_input generate --resolver raw
+        The status should eq 1
+        The output should be blank
+        The stderr should start with "$2"
+      End
     End
   End
 

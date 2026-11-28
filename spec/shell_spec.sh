@@ -37,11 +37,11 @@ Describe 'Shell library (#24)'
       The output should eq "$(printf '%s\n' 'items:' '  - x')"
     End
 
-    It 'rejects TAB inside records separated by something else'
+    It 'carries TAB inside records separated by something else, leaving a raw scalar to the scalar check (#22)'
       Data printf '0|map||\n1|scalar|a|x\ty\n'
       When call with_input generate --resolver raw
       The status should eq 1
-      The stderr should start with 'E_CHARACTER line 2:'
+      The stderr should start with 'E_SCALAR line 2:'
     End
 
     Context 'characters that can occur in a depth, kind or key'

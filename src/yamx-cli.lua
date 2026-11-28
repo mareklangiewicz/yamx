@@ -60,7 +60,9 @@ local function check_value(value, code, message)
   if value == nil then return nil, code, message end
   local kind = type(value)
   if kind == 'string' then
-    if value:find('[^\32-\126]') then return nil, 'E_STRING', 'record strings are printable ASCII only' end
+    if yamx.unsupported_byte(value, true) then
+      return nil, 'E_STRING', 'record strings hold LF, TAB, CR and the characters the core accepts'
+    end
   elseif kind == 'number' then
     if value ~= value or value % 1 ~= 0 or value > 2 ^ 53 - 1 or value < -(2 ^ 53 - 1) then
       return nil, 'E_RANGE', 'record integers are within +-(2^53-1)'
@@ -84,6 +86,18 @@ end
 local is_raw = resolver == yamx.raw
 -- Raw parse needs no hook: the untyped view is the raw values.
 local from_scalar = not is_raw and resolver.from_scalar or nil
+-- Records end with LF, so parse refuses a value holding one; the hook
+-- rejection gets the input line and the path (#22).
+if from_scalar and operation == 'parse' then
+  local read = from_scalar
+  from_scalar = function(scalar)
+    local value, code, message = read(scalar)
+    if type(value) == 'string' and value:find('\n', 1, true) then
+      return nil, 'E_RECORD', 'a record cannot hold a value with LF'
+    end
+    return value, code, message
+  end
+end
 
 local function fail(code, line, message)
   error(setmetatable({ code = code, line = line, message = message },
@@ -120,7 +134,7 @@ end
 local function read_records(text)
   if text == '' then fail('E_EMPTY', 1, 'expected a collection') end
   -- Records follow the document byte rule (#22).
-  local bad = yamx.unsupported_byte(text, sep == '\t', profile)
+  local bad = yamx.unsupported_byte(text, true, profile)
   if bad then
     local _, count = text:sub(1, bad - 1):gsub('\n', '')
     fail('E_CHARACTER', count + 1, 'unsupported byte')

@@ -50,9 +50,9 @@ const mutations = [
   ['JS wrong error line', 'src/yamx.mjs', 'this.line = line;', 'this.line = line + 1;', ['api'], []],
   ['JS sparse arrays', 'src/yamx.mjs', 'if (!Object.hasOwn(node, i))', 'if (false)', ['api'], []],
   ['JS cycles', 'src/yamx.mjs', 'if (ancestors.has(node))', 'if (false)', ['api'], []],
-  ['JS typed escapes', 'src/yamx-typed.mjs', "c === '\"' || c === '\\\\' ? c", "c === '\"' || c === '\\\\' || c === 'n' ? c", ['typed_spec.sh'], ['B']],
+  ['JS typed escapes', 'src/yamx-typed.mjs', "['r', '\\r']]);", "['r', '\\r'], ['N', 'N']]);", ['typed_spec.sh'], ['B']],
   ['JS typed case forms', 'src/yamx-typed.mjs', '!excluded.has(text.toLowerCase())', '!excluded.has(text)', ['typed_spec.sh'], ['B']],
-  ['JS JSON backslash escaping', 'src/yamx-json.mjs', 'text.replace(/[\\\\"]/g,', 'text.replace(/["]/g,', ['json_spec.sh'], ['B']],
+  ['JS JSON backslash escaping', 'src/yamx-json.mjs', 'text.replace(/[\\\\"\\n\\t\\r]/g,', 'text.replace(/["\\n\\t\\r]/g,', ['json_spec.sh'], ['B']],
   ['JS CLI record duplicates', 'src/yamx-cli.mjs', "if (parent.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'", ['cli_spec.sh'], ['B']],
   ['JS CLI partial output', 'src/yamx-cli.mjs', "let output = '';", "process.stdout.write('leak\\n'); let output = '';", ['core_spec.sh'], ['M', 'B']],
 
@@ -62,7 +62,7 @@ const mutations = [
   ['Lua typed null', 'src/yamx-typed.lua', 'local words = { null = M.null,', 'local words = { null = false,', ['typed_spec.sh'], ['B']],
   ['Lua typed safe range', 'src/yamx-typed.lua', 'return #digits < 16 or', 'return #digits < 17 or', ['typed_spec.sh'], ['B']],
   ['Lua JSON separators', 'src/yamx-json.lua', "i < #value and ',\\n' or '\\n'", "'\\n'", ['json_spec.sh'], ['B']],
-  ['Lua CLI TAB records', 'src/yamx-cli.lua', "yamx.unsupported_byte(text, sep == '\\t', profile)", "yamx.unsupported_byte(text, true, profile)", ['cli_spec.sh'], ['B']],
+  ['Lua CLI TAB and CR records', 'src/yamx-cli.lua', 'yamx.unsupported_byte(text, true, profile)', 'yamx.unsupported_byte(text, false, profile)', ['cli_spec.sh'], ['B']],
 ].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));
 
 const implementation = file => file.endsWith('.mjs') ? 'js' : file.endsWith('.lua') ? 'lua' : 'shell';

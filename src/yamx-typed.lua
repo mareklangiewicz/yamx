@@ -1,7 +1,8 @@
 -- The YAMX typed resolver (#25): yamx.parse(text, typed.from_scalar) and
 -- yamx.generate(value, typed.to_scalar). It reads only spellings that common
 -- YAML 1.1 and 1.2 readers all read the same way (#18); values are strings,
--- booleans, integers and the typed.null singleton.
+-- booleans, integers and the typed.null singleton. A string holds the bytes
+-- the core accepts, plus LF, TAB and CR (#22).
 local yamx = require('yamx')
 local M = {}
 
@@ -26,14 +27,19 @@ function M.is_safe_integer_text(text)
 end
 
 -- A double-quoted scalar is a string. The core guarantees that every
--- backslash has a following character, so pairs decode left to right.
+-- backslash has a following character, so pairs decode left to right. The
+-- other YAML escapes wait for a real need (#22).
+local decoded = { ['"'] = '"', ['\\'] = '\\', n = '\n', t = '\t', r = '\r' }
+local encoded = {}
+for escape, c in pairs(decoded) do encoded[c] = '\\' .. escape end
 local function decode(scalar)
   local bad = false
   local text = scalar:sub(2, -2):gsub('\\(.)', function(c)
-    if c ~= '"' and c ~= '\\' then bad = true end
-    return c
+    local d = decoded[c]
+    if not d then bad = true end
+    return d
   end)
-  if bad then return nil, 'E_ESCAPE', 'only \\" and \\\\ are escapes' end
+  if bad then return nil, 'E_ESCAPE', 'only \\" \\\\ \\n \\t and \\r are escapes' end
   return text
 end
 
@@ -55,7 +61,8 @@ end
 
 local limit = 2 ^ 53 - 1
 -- Strings are written plain when they read back the same, otherwise
--- double-quoted with only \" and \\; the core checks the result again.
+-- double-quoted with UTF-8 raw and only the five escapes; the core checks the
+-- result again.
 function M.to_scalar(value, profile)
   if value == M.null then return 'null' end
   local kind = type(value)
@@ -68,9 +75,11 @@ function M.to_scalar(value, profile)
     return string.format('%d', value)
   end
   if kind ~= 'string' then return nil, 'E_VALUE', 'typed values are strings, booleans, typed.null and integers' end
-  if value:find('[^\32-\126]') then return nil, 'E_STRING', 'strings are printable ASCII only' end
+  if yamx.unsupported_byte(value, true) then
+    return nil, 'E_STRING', 'strings hold LF, TAB, CR and the characters the core accepts'
+  end
   if yamx.is_scalar(value, profile) and plain_string(value) then return value end
-  return '"' .. value:gsub('[\\"]', '\\%0') .. '"'
+  return '"' .. value:gsub('[\\"\n\t\r]', encoded) .. '"'
 end
 
 return M

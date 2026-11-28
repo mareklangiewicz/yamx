@@ -82,17 +82,17 @@ function isPlain(text) {
     && !text.includes(': ') && !text.includes(' #') && !text.endsWith(':') && !text.endsWith(' ');
 }
 
-// The one character rule (#22): printable ASCII and LF, TAB only when asked
-// (for TAB-separated records), and in B the code points from U+00A0 that
+// The one character rule (#22): printable ASCII and LF, TAB and CR only in
+// records (which carry typed strings), and in B the code points from U+00A0 that
 // YAML 1.1 and 1.2 both read as one ordinary character. Those exclude C1
 // controls, U+2028 and U+2029 (1.1 line breaks), U+FEFF, U+FFFE, U+FFFF and
 // lone surrogates. The parser then admits them only inside double-quoted
 // scalars. Returns the index of the first unsupported character, or -1.
-export function unsupportedCharacter(text, tab, profile = 'B') {
+export function unsupportedCharacter(text, records, profile = 'B') {
   checkProfile(profile);
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (code === 10 || (code >= 32 && code <= 126) || (code === 9 && tab)) continue;
+    if (code === 10 || (code >= 32 && code <= 126) || ((code === 9 || code === 13) && records)) continue;
 // @balanced-begin
     if (profile === 'B') {
       // A surrogate pair is one code point from U+10000, all of them accepted.

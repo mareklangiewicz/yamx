@@ -37,6 +37,14 @@ Describe 'JSON export add-on (#26)'
       The stderr should be blank
     End
 
+    It 'writes UTF-8 raw and escapes TAB and CR in typed strings (#22)'
+      Data printf '%s\n' 'tab: "a\tb"' 'cr: "a\rb"' "cafe: \"caf$(printf '\303\251')\""
+      When call json_doc --resolver typed
+      The status should be success
+      The output should eq "$(printf '%b' '{\n  "tab": "a\\tb",\n  "cr": "a\\rb",\n  "cafe": "caf\0303\0251"\n}')"
+      The stderr should be blank
+    End
+
     It 'writes empty collections as {} and []'
       Data
         #|- {}
@@ -234,12 +242,14 @@ Describe 'JSON export add-on (#26)'
         'E_SYNTAX line 3: missing parent collection')"
     End
 
-    It 'rejects a string with a TAB, which only a TAB separator lets through, with E_STRING'
-      tab_string() { printf '0\tmap\t\t\n1\tstr\tv\ta\tb\n' | json --sep "$(printf '\t')"; }
+    It 'exports TAB and CR in strings as \t and \r, with any separator (#22)'
+      tab_string() {
+        printf '0\tmap\t\t\n1\tstr\tv\ta\tb\n' | json --sep "$(printf '\t')" &&
+          printf '0|map||\n1|str|v|a\tb\rc\n' | json
+      }
       When call tab_string
-      The status should eq 1
-      The output should be blank
-      The stderr should start with 'E_STRING line 2:'
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "v": "a\tb"' '}' '{' '  "v": "a\tb\rc"' '}')"
     End
 
     It 'leaves no workspace behind'

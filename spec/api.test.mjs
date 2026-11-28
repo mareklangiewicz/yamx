@@ -236,6 +236,11 @@ test('typed reads null, booleans, safe-integer Numbers and strings', () => {
   assert.deepEqual(parse(text, typed.fromScalar),
     new Map([['a', null], ['b', true], ['c', -42], ['d', 'YAMX'], ['e', '123'], ['f', [false, 'a "q" \\']]]));
   fails(() => parse('a:\n  - 1\n  - 9007199254740993\n', typed.fromScalar), 'E_RANGE', 3, 'a[1]');
+  // The five escapes, and UTF-8 kept as it is (#22).
+  assert.deepEqual(parse('a: "1\\n2\\t3\\r4\\\\n"\nb: "caf\u00e9 \u{1f600}"\n', typed.fromScalar),
+    new Map([['a', '1\n2\t3\r4\\n'], ['b', 'caf\u00e9 \u{1f600}']]));
+  for (const escape of ['\\N', '\\L', '\\P', '\\0', '\\e', '\\x41', '\\u0041'])
+    fails(() => parse(`a: "x${escape}"\n`, typed.fromScalar), 'E_ESCAPE', 1, 'a');
   fails(() => parse('a: "x"\nb: "\\n"\n', typed.fromScalar, 'M'), 'E_SYNTAX', 2);
 });
 
@@ -251,8 +256,11 @@ test('typed writes -0 as 0 and rejects values it cannot represent, with the node
   assert.equal(generate(new Map([['z', -0]]), typed.toScalar), 'z: 0\n');
   for (const value of [1.5, NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53)])
     fails(() => generate(new Map([['a', 1], ['v', [value]]]), typed.toScalar), 'E_RANGE', 4, 'v[0]');
-  for (const value of ['a\nb', 'a\tb', 'caf\u00e9', '\u0000'])
+  // Characters the core refuses, and controls other than LF, TAB and CR (#22).
+  for (const value of ['\u0085', '\u009f', '\u2028', '\u2029', '\ufeff', '\uffff', '\ud800', 'a\udc00', '\u0000', '\u001b', '\u007f'])
     fails(() => generate(new Map([['v', value]]), typed.toScalar), 'E_STRING', 2, 'v');
+  assert.equal(generate(new Map([['v', 'a\nb\tc\rd'], ['w', 'caf\u00e9'], ['x', '"\\']]), typed.toScalar),
+    'v: "a\\nb\\tc\\rd"\nw: "caf\u00e9"\nx: "\\"\\\\"\n');
   for (const value of [undefined, 1n, () => 1, Symbol('s'), new Date(0), {}, new Number(1), new String('x')])
     fails(() => generate(new Map([['v', value]]), typed.toScalar), 'E_VALUE', 2, 'v');
 });
@@ -285,7 +293,8 @@ test('seeded typed trees round-trip, and YAML 1.1 and 1.2 readers read the same 
     if (roll < 0.4) return pick([0, 1, -1, limit, -limit, Math.floor((next() - 0.5) * 2e6)]);
     let text = '';
     for (let i = Math.floor(next() * 7); i > 0; i--)
-      text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3', '|', ',', '[', '{', "'", '!', '&', '*']);
+      text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3', '|', ',', '[', '{', "'", '!', '&', '*',
+        '\n', '\t', '\r', '\\n', '\u00e9', '\u{1f600}', '\u00a0']);
     return text;
   };
   // Plain keys, and keys only double quotes can hold (#22).
@@ -339,7 +348,10 @@ test('toJSON writes -0 as 0 and rejects what typed rejects, with the node number
   assert.equal(toJSON(new Map([['z', -0]])), '{\n  "z": 0\n}\n');
   assert.equal(toJSON([]), '[]\n');
   fails(() => toJSON(new Map([['a', 1], ['v', [1.5]]])), 'E_RANGE', 4, 'v[0]');
-  fails(() => toJSON(new Map([['v', 'café']])), 'E_STRING', 2, 'v');
+  fails(() => toJSON(new Map([['v', '\u0085']])), 'E_STRING', 2, 'v');
+  // UTF-8 raw, and only the escapes JSON.stringify writes for these (#22).
+  const text = 'a\nb\tc\rd"e\\f caf\u00e9 \u{1f600}';
+  assert.equal(toJSON(new Map([['v', text]])), `{\n  "v": ${JSON.stringify(text)}\n}\n`);
   fails(() => toJSON(new Map([['v', undefined]])), 'E_VALUE', 2, 'v');
   fails(() => toJSON(new Map([['a"b', 1]])), 'E_KEY', 2, 'a"b');
   fails(() => toJSON('x'), 'E_SYNTAX', 1);
@@ -362,7 +374,8 @@ const plain = value => value instanceof Map ? Object.fromEntries([...value].map(
 test('seeded typed trees export exactly as JSON.stringify writes them', () => {
   const next = random(26);
   const pick = list => list[Math.floor(next() * list.length)];
-  const leaf = () => pick([null, true, false, 0, -0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x y', '{}']);
+  const leaf = () => pick([null, true, false, 0, -0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x y', '{}',
+    'a\nb', 't\tr\r', 'caf\u00e9', '\u{1f600}']);
   const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1', '0x808', '12to11', 'Yes', 'a b', 'a: b # c']);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
@@ -394,7 +407,9 @@ const typedRecords = root => {
 test('seeded typed records and documents export from shell and Lua exactly as JSON.stringify writes them', () => {
   const next = random(126);
   const pick = list => list[Math.floor(next() * list.length)];
-  const leaf = () => pick([null, true, false, 0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x|y', '{}']);
+  // Records end with LF, so a string here holds TAB and CR but no LF (#22).
+  const leaf = () => pick([null, true, false, 0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x|y', '{}',
+    't\tr\r', 'caf\u00e9', '\u{1f600}']);
   const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1', '0x808', '12to11', 'Yes', 'a b', 'a: b # c']);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
@@ -409,11 +424,11 @@ test('seeded typed records and documents export from shell and Lua exactly as JS
     const value = tree(0);
     const records = typedRecords(value);
     const expected = `${JSON.stringify(plain(value), null, 2)}\n`;
-    const shell = spawnSync('dash', ['-c', library], { cwd: root, input: records, encoding: 'latin1' });
+    const shell = spawnSync('dash', ['-c', library], { cwd: root, input: records, encoding: 'utf8' });
     assert.equal(shell.stdout, expected, `${records}${shell.stderr}`);
     const document = join(scratch, 'document.yaml');
     writeFileSync(document, generate(value, typed.toScalar));
-    const fromLua = spawnSync(lua, ['src/yamx-cli.lua', '--resolver', 'typed', 'json', document], { cwd: root, encoding: 'latin1' });
+    const fromLua = spawnSync(lua, ['src/yamx-cli.lua', '--resolver', 'typed', 'json', document], { cwd: root, encoding: 'utf8' });
     assert.equal(fromLua.stdout, expected, `${records}${fromLua.stderr}`);
   }
 });

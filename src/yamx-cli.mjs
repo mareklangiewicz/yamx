@@ -41,7 +41,8 @@ const fail = (code, line, message) => { throw new YamxError(code, line, message)
 // What a typed record can hold; a user resolver's values are checked against it.
 function checkValue(value) {
   if (typeof value === 'string') {
-    if (/[^\x20-\x7e]/.test(value)) reject('E_STRING', 'record strings are printable ASCII only');
+    if (unsupportedCharacter(value, true) >= 0)
+      reject('E_STRING', 'record strings hold LF, TAB, CR and the characters the core accepts');
   } else if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) reject('E_RANGE', 'record integers are within +-(2^53-1)');
   } else if (typeof value !== 'boolean' && value !== null)
@@ -80,7 +81,7 @@ function readRecords(text, isRaw) {
   if (!text) fail('E_EMPTY', 1, 'expected a collection');
   // Records follow the document character rule (#22).
   const lineAt = index => text.slice(0, index).split('\n').length;
-  const bad = unsupportedCharacter(text, sep === '\t', profile);
+  const bad = unsupportedCharacter(text, true, profile);
   if (bad >= 0) fail('E_CHARACTER', lineAt(bad), 'unsupported character');
   if (!text.endsWith('\n')) fail('E_NEWLINE', lineAt(text.length), 'expected a final LF');
   const stack = [];
@@ -142,8 +143,13 @@ function writeRecords(root, isRaw) {
 
 const resolver = await loadResolver(resolverName);
 const isRaw = resolver === raw;
-// Raw parse needs no hook: the untyped view is the raw values.
-const fromScalar = isRaw ? undefined : resolver.fromScalar;
+// Raw parse needs no hook: the untyped view is the raw values. Records end
+// with LF, so parse refuses a value holding one; the hook rejection gets the
+// input line and the path (#22).
+const recordValue = value => typeof value === 'string' && value.includes('\n')
+  ? reject('E_RECORD', 'a record cannot hold a value with LF') : value;
+const fromScalar = isRaw ? undefined
+  : operation === 'parse' ? scalar => recordValue(resolver.fromScalar(scalar)) : resolver.fromScalar;
 // Index of the first ill-formed UTF-8 sequence (Unicode table 3-7), or -1.
 // Overlong forms, surrogates and code points above U+10FFFF are ill-formed.
 function malformedAt(bytes) {

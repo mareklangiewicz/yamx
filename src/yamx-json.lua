@@ -1,15 +1,17 @@
 -- The YAMX JSON export add-on (#26): to_json(value) serializes the values of
 -- yamx.parse(text, from_scalar), never document text (#20). It accepts exactly
--- the typed resolver's value range: tagged maps and sequences, printable-ASCII
--- strings, safe integers, booleans and typed.null. Raw values are strings, so
+-- the typed resolver's value range: tagged maps and sequences, strings (#22),
+-- safe integers, booleans and typed.null. Raw values are strings, so
 -- they export as JSON strings with their quotes.
 local yamx = require('yamx')
 -- require, never dofile: one typed.null for every file (#21).
 local typed = require('yamx-typed')
 local M = {}
 
--- Strings and keys are printable ASCII, so only " and \ need escaping.
-local function quote(text) return '"' .. text:gsub('[\\"]', '\\%0') .. '"' end
+-- Strings are written with UTF-8 raw, escaping only " and \ and the LF, TAB
+-- and CR a typed string may hold (#22); keys are printable ASCII.
+local escapes = { ['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\t'] = '\\t', ['\r'] = '\\r' }
+local function quote(text) return '"' .. text:gsub('[\\"\n\t\r]', escapes) .. '"' end
 
 local function write(value, indent, out)
   local kind = yamx.kind(value)

@@ -1,7 +1,8 @@
 # The YAMX typed resolver (#25) for the shell core: yamx_parse --resolver
 # yamx-typed.awk. It reads only spellings that common YAML 1.1 and 1.2 readers
 # all read the same way (#18) and writes records of kind str, int, bool or null.
-# A str record holds the exact decoded string, which is printable ASCII.
+# A str record holds the exact decoded string: the bytes the core accepts,
+# plus LF, TAB and CR (#22).
 # Names other than the two hooks start with typed__.
 
 # Reject with a code; the core adds the line and the path.
@@ -28,14 +29,18 @@ function typed__safe(s,    digits) {
   return length(digits) < 16 || (length(digits) == 16 && (digits "") <= "9007199254740991")
 }
 # A double-quoted scalar is a string. Whole-string substitutions keep the cost
-# linear: escaped backslashes become \001 (input is printable ASCII, so it
-# cannot occur), every remaining backslash must escape a quote, and both are
-# then decoded.
+# linear: escaped backslashes become \001 (the core accepts no control byte,
+# so it cannot occur), every remaining backslash must start one of the other
+# four escapes, and all five are then decoded. The other YAML escapes wait for
+# a real need (#22).
 function typed__string(s) {
   s = substr(s, 2, length(s) - 2)
   gsub(/\\\\/, "\001", s)
-  if (s ~ /\\[^"]/) return typed__reject("E_ESCAPE", "only \\\" and \\\\ are escapes")
+  if (s ~ /\\[^"ntr]/) return typed__reject("E_ESCAPE", "only \\\" \\\\ \\n \\t and \\r are escapes")
   gsub(/\\"/, "\"", s)
+  gsub(/\\n/, "\n", s)
+  gsub(/\\t/, "\t", s)
+  gsub(/\\r/, "\r", s)
   # A lone backslash: gawk and mawk would keep both of "\\\\".
   gsub(/\001/, "\\", s)
   yamx_kind = "str"
@@ -65,11 +70,17 @@ function from_scalar(s) {
   return s
 }
 # Plain when it reads back as the same string, otherwise double-quoted with
-# only \" and \\. The core checks the result again.
+# UTF-8 raw and only the five escapes. The core checks the result again, and
+# its input check has already judged the bytes of every record.
 function typed__write(s) {
-  if (s ~ /[^ -~]/) return typed__reject("E_STRING", "strings are printable ASCII only")
   if (yamx_is_scalar(s) && typed__plainstring(s)) return s
   gsub(/[\\"]/, "\\\\&", s)
+  # The backslash of \n, \t and \r goes in through \001 (no input byte), as
+  # in typed__string: BusyBox drops the one in a "\\t" replacement.
+  gsub(/\n/, "\001n", s)
+  gsub(/\t/, "\001t", s)
+  gsub(/\r/, "\001r", s)
+  gsub(/\001/, "\\", s)
   return "\"" s "\""
 }
 function to_scalar(kind, value) {

@@ -76,9 +76,9 @@ function json__reject(code, message) {
 }
 function from_scalar(s) { return s }
 function to_scalar(kind, value,    digits) {
-  if (kind == "str" || kind == "scalar") {
-    if (value ~ /[^ -~]/) return json__reject("E_STRING", "strings are printable ASCII only")
-  } else if (kind == "int") {
+  # The core's input check has judged the bytes of every string (#22).
+  if (kind == "str" || kind == "scalar") ;
+  else if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return json__reject("E_VALUE", "expected a decimal integer")
     digits = substr(value, 1, 1) == "-" ? substr(value, 2) : value
     if (length(digits) > 16 || (length(digits) == 16 && (digits "") > "9007199254740991"))
@@ -98,8 +98,16 @@ EOF
 # many collections close and whether a comma follows. Depth is at most 32.
 yamx__json_emit() {
   cat <<'EOF'
+# UTF-8 stays raw; " and \ and the LF, TAB and CR a string may hold are
+# escaped (#22).
 function quote(text) {
   gsub(/[\\"]/, "\\\\&", text)
+  # The backslash goes in through \001 (no input byte): BusyBox drops the one
+  # in a "\\t" replacement.
+  gsub(/\n/, "\001n", text)
+  gsub(/\t/, "\001t", text)
+  gsub(/\r/, "\001r", text)
+  gsub(/\001/, "\\", text)
   return "\"" text "\""
 }
 function indent(depth,    out) {
