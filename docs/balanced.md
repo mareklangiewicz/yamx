@@ -18,10 +18,17 @@ To use B without the rest of the repository, copy the files you need from
 
 ## Bytes
 
-Input is printable ASCII (0x20–0x7E) and LF, with a required final LF. TAB,
-CR, NUL, DEL, a BOM, UTF-8 and other bytes are rejected with `E_CHARACTER`,
-including in comments; a missing final LF is `E_NEWLINE`; empty or
-comment-only input is `E_EMPTY`. There is no document marker or directive.
+Input is printable ASCII (0x20–0x7E) and LF, with a required final LF.
+Inside double-quoted scalars, and only there, B also accepts well-formed UTF-8
+for the code points from U+00A0 that YAML 1.1 and 1.2 both read as one
+ordinary character. That excludes C1 controls, U+2028 and U+2029 (YAML 1.1
+line breaks), U+FEFF, U+FFFE, U+FFFF and surrogates (#22).
+
+TAB, CR, NUL, DEL and other control bytes, malformed or excluded UTF-8, a BOM,
+and any non-ASCII byte in a key, plain scalar, comment or indentation are
+rejected with `E_CHARACTER` on their line. A missing final LF is `E_NEWLINE`;
+empty or comment-only input is `E_EMPTY`. There is no document marker or
+directive.
 
 ## Collections and layout
 
@@ -59,13 +66,22 @@ empty: {}
 
 ## Keys
 
-Keys are plain and fixed by the core: they never go through a resolver.
+Keys are fixed by the core: they never go through a resolver. A key is plain
+or double-quoted.
 
-- The first character is `[A-Za-z_$/]`; the rest are `[A-Za-z0-9_$./-]`.
+- A plain key's first character is `[A-Za-z_$/]`; the rest are `[A-Za-z0-9_$./-]`.
   This admits JSON Schema keywords such as `$ref` and paths such as `/api`.
 - `null`, `true`, `false`, `yes`, `no`, `on`, `off`, `y` and `n` are excluded
-  in any case form, because YAML 1.1 readers turn them into booleans or null.
-- Keys are unique within each mapping (`E_DUPLICATE`), never across mappings.
+  as plain keys in any case form, because YAML 1.1 readers turn them into
+  booleans or null.
+- A double-quoted key is `"…"` holding one or more printable ASCII
+  characters other than `"` and `\`. There are no escapes, so the key is the
+  text between the quotes: `"123"`, `"notepad++"` and `"a b"` are keys, and
+  `"a"` is the same key as `a`. An excluded word is allowed when quoted:
+  `"yes"` is the key `yes`. The empty key `""` and any other quoted key are
+  `E_KEY`.
+- Keys are unique within each mapping by their text (`E_DUPLICATE`), never
+  across mappings.
 - Other keys are `E_KEY`. Keys currently have no length bound; YAML limits
   implicit keys to 1,024 characters, so longer keys accepted here are not
   strictly valid YAML. M has the same known limitation.
@@ -80,9 +96,9 @@ spelling: `True`, `0x1F`, `.inf` and `~` are all scalars in the untyped view.
   backtick; `-` starts one only before a non-space. A plain scalar cannot
   contain `: `, ends before a ` #` comment, cannot end in `:`, and loses its
   trailing spaces.
-- **Double-quoted** scalars are one line. A `\` consumes the next character,
-  and the first other `"` closes the scalar; nothing is decoded. Only spaces
-  and a comment may follow the closing quote.
+- **Double-quoted** scalars are one line and may hold the UTF-8 above. A `\`
+  consumes the next character, and the first other `"` closes the scalar;
+  nothing is decoded. Only spaces and a comment may follow the closing quote.
 - Single-quoted, literal, folded and multiline scalars, tags, anchors, aliases
   and merge keys are unsupported (`E_SYNTAX`).
 
@@ -93,7 +109,9 @@ included: `quoted: "a\"b"` holds the five characters `"a\"b"`.
 
 `generate` writes the canonical layout: two-space indentation, `key: scalar`,
 `key:` before a child collection, `- scalar`, `-` before one, and `{}`/`[]` for
-empty collections. Comments, blank lines and extra spaces are not data, so
+empty collections. A key is written plain when it matches the plain rule,
+otherwise double-quoted when it can be, otherwise it is `E_KEY`; this does
+not depend on the resolver. Comments, blank lines and extra spaces are not data, so
 they are not kept. A resolver turns each value into a scalar, and the core
 checks every written scalar with the same rules as parsing (`E_SCALAR`): raw
 output is therefore exactly as valid as its input. Mapping order is kept,
@@ -104,8 +122,11 @@ though a YAML mapping's meaning is unordered.
 Every implementation parses in one pass over lines with a stack of open
 collections, one per depth, and runs the resolver hook inside that pass.
 Duplicate keys use per-mapping sets in JS and Lua; the shell core sorts
-`(mapping, key, line)` records once instead of scanning earlier keys. Long keys
-and values, escape runs and space runs are measured by the scaling driver.
+`(mapping, key, line)` records once instead of scanning earlier keys. The
+character rule is one forward scan: the shell's `od` pass runs a small UTF-8
+state machine over the bytes, and JS and Lua scan the text once. Long plain
+and quoted keys and values, dense UTF-8, escape runs and space runs are
+measured by the scaling driver.
 See [quality discipline](quality.md#complexity-and-resource-discipline).
 
 The [YAML 1.2.2 specification](https://yaml.org/spec/1.2.2/) defines the

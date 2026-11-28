@@ -53,8 +53,11 @@ excessive depth. Shared subtrees without cycles are allowed.
 ## Functions and errors
 
 `parse(text, from_scalar, profile)`, `validate(text, from_scalar, profile)`,
-`generate(value, to_scalar, profile)`, `is_scalar(text, profile)` and
-`is_key(key)` match the [JS API](interfaces.md#javascript); `yamx.raw` is the
+`generate(value, to_scalar, profile)`, `is_scalar(text, profile)`,
+`is_key(key, profile)` and `is_plain_key(key)` match the
+[JS API](interfaces.md#javascript). `unsupported_byte(text, records, profile)`
+matches `unsupportedCharacter` but returns the 1-based byte index where the
+first refused character starts, or `nil`. `yamx.raw` is the
 built-in raw resolver. The profile comes last and defaults to B; the
 standalone files take none. A resolver rejects with
 `return nil, code, message`; returning `nil` without a code is a resolver bug,
@@ -73,7 +76,7 @@ assert(not ok and yamx.is_error(err) and err.code == 'E_SYNTAX' and err.line == 
 
 ## CLI
 
-`lua yamx-cli.lua [--profile M|B] [--resolver raw|typed|PATH] [--sep C]
+`lua yamx-cli.lua [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C]
 validate|parse|generate|json FILE|-` has the shared [CLI contract](interfaces.md#clis).
 A user resolver is a Lua file returning a table with `from_scalar` and
 `to_scalar`. Standard Lua has no stat API, so the CLI also needs POSIX

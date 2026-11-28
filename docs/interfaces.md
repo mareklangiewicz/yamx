@@ -62,6 +62,18 @@ Mappings are `Map`s, sequences arrays. `YamxError` has `code`, `line` and
 `path`; its message is `CODE line N: message (at path)`. Argument errors are
 `TypeError`s. Paths name keys and sequence indexes from 0.
 
+Three checks expose the core's rules. Each takes the profile last, defaulting
+to B:
+
+- `isKey(key, profile)`: whether generate can write the key, plain or, in B,
+  double-quoted.
+- `isPlainKey(key)`: whether the key matches the plain rule, so generate
+  writes it bare.
+- `unsupportedCharacter(text, records, profile)`: the index of the first
+  character the profile refuses, or -1. With `records` true it also admits
+  TAB and CR, which typed strings and records may hold. Documents, typed
+  strings and the CLIs' record readers all use this one rule.
+
 ## Lua
 
 The same functions, with tagged ordered maps and `typed.null`; see
@@ -72,10 +84,10 @@ The same functions, with tagged ordered maps and `typed.null`; see
 ```sh
 . ./yamx.sh
 . ./yamx-json.sh   # only for yamx_json; needs yamx.sh first
-yamx_validate [--profile M|B] [--sep C] [--resolver raw|PATH] FILE|-
-yamx_parse    [--profile M|B] [--sep C] [--resolver raw|PATH] FILE|-
-yamx_generate [--profile M|B] [--sep C] --resolver raw|PATH FILE|-
-yamx_json     [--sep C] FILE|-
+yamx_validate [--profile M|B] [--sep C] [--rs C] [--resolver raw|PATH] FILE|-
+yamx_parse    [--profile M|B] [--sep C] [--rs C] [--resolver raw|PATH] FILE|-
+yamx_generate [--profile M|B] [--sep C] [--rs C] --resolver raw|PATH FILE|-
+yamx_json     [--sep C] [--rs C] FILE|-
 ```
 
 The files only define functions. Each has a subshell body, so its locale,
@@ -88,24 +100,35 @@ dash, Bash, native zsh and BusyBox ash. Input is never evaluated as code.
 ## Records
 
 Shell parse output, generate input and the CLIs share one record format: one
-record per node, in preorder.
+record per node, in preorder, each ended by the record terminator RS.
 
 ```
-depth SEP kind SEP key SEP value
+depth SEP kind SEP key SEP value RS
 ```
 
 - The first record is the root: depth `0`, kind `map` or `seq`, empty key and
-  value. A mapping child carries its key; a sequence item an empty key.
+  value. A mapping child carries its key as its text, without quotes, so
+  `"a b": 1` gives the key `a b`; a sequence item has an empty key.
 - Kinds are `map` and `seq`, plus `scalar` (raw: the value is the scalar text,
   quotes included) or the typed `str`, `int`, `bool` and `null`. Collection and
   null values are empty.
 - Depths are canonical decimals up to 32 and grow by one at most. A record's
   parent is the latest collection one level up; scalars have no children.
-- The value is the last field, so it may contain SEP. `--sep` takes TAB or
-  one printable character that cannot occur in a depth, kind or key: not a
-  space, letter, digit, `_`, `$`, `.`, `/` or `-`. The default is `|`, which
-  `IFS='|' read -r depth kind key value` splits safely; TAB is IFS whitespace,
-  so `read` would collapse an item's empty key.
+- The value is the last field, so it may contain SEP. A typed `str` value may
+  also hold TAB and CR.
+- `--sep` takes TAB or one printable character that cannot occur in a depth,
+  kind or plain key: not a space, letter, digit, `_`, `$`, `.`, `/` or `-`.
+  The default is `|`, which `IFS='|' read -r depth kind key value` splits
+  safely; TAB is IFS whitespace, so `read` would collapse an item's empty key.
+  A quoted key can hold the SEP byte, such as `"a|b"`; parse rejects it with
+  `E_RECORD` on its input line, naming `--sep`.
+- `--rs` takes LF, the default, or one C0 control byte other than NUL, TAB and
+  CR, such as `\036` (#22). Under LF, parse rejects a value holding LF, a
+  typed string from `\n`, with `E_RECORD` on its input line, naming `--rs`.
+  Under any other terminator no value or key can hold RS, so LF is ordinary
+  value text: `--rs "$(printf '\036')"` carries such strings, and awk
+  consumers set `RS` to match. Record lines count by RS, and a missing final
+  RS is `E_NEWLINE`.
 
 ```
 0|map||
@@ -121,7 +144,7 @@ Generate checks every record before writing anything; malformed records are
 ## CLIs
 
 ```sh
-sh yamx-cli.sh   [--profile M|B] [--resolver raw|typed|PATH] [--sep C] validate|parse|generate|json FILE|-
+sh yamx-cli.sh   [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-
 node yamx-cli.mjs ...
 lua yamx-cli.lua  ...
 ```
@@ -138,7 +161,9 @@ lua yamx-cli.lua  ...
   `from_scalar` and `to_scalar` for Lua. The JS and Lua CLIs print a user
   resolver's values as typed records, so they must be strings, safe integers,
   booleans or null.
-- The JS and Lua CLIs read records with the shell library's checks and codes.
+- The JS and Lua CLIs read and write records with the shell library's checks
+  and codes, `--rs` and `E_RECORD` included. `validate` and `json` make no
+  records, so they never report `E_RECORD`.
   The Lua CLI also needs POSIX `sh`/`test` for its regular-file check.
 
 ## Diagnostics
@@ -154,7 +179,7 @@ breaks several rules, which one is reported is unspecified beyond the specs.
 | Code | Meaning |
 | --- | --- |
 | `E_EMPTY` | No collection, or an M mapping without entries |
-| `E_CHARACTER` | A byte outside printable ASCII and LF |
+| `E_CHARACTER` | A byte the profile refuses: outside printable ASCII and LF, or in B outside the UTF-8 that double-quoted scalars may hold |
 | `E_NEWLINE` | Missing final LF |
 | `E_SYNTAX` | Unsupported syntax, layout or record |
 | `E_KEY` | Invalid or excluded key |
@@ -162,4 +187,5 @@ breaks several rules, which one is reported is unspecified beyond the specs.
 | `E_DEPTH` | More than 32 levels |
 | `E_SCALAR` | A resolver wrote an invalid scalar |
 | `E_VALUE` | A value the resolver cannot write |
+| `E_RECORD` | Parse cannot write a record: a key holds the `--sep` byte, or a value holds LF under the LF `--rs` |
 | `E_SPELLING`, `E_ESCAPE`, `E_RANGE`, `E_STRING` | Typed rejections; see [typed](typed.md) |
