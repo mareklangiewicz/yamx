@@ -101,6 +101,15 @@ Cover malformed API values, usage/input/output failures, unusual file paths,
 caller cwd and environment, and long keys/values. A dead or timed-out process is
 a failed check, not evidence that malformed input was rejected correctly.
 
+Two ShellSpec gotchas:
+
+- `Parameters` applies to every `It` in its block, not just the next one, so
+  give each parameterized example its own `Context`. Otherwise later examples
+  silently run once per row.
+- Never pass test data as the `printf` format: `Data printf "$1"` fails, or
+  changes meaning, when the data starts with `-` or contains `%` or `\`. Use
+  `Data printf '%s\n' "$1"`, or `%b` when the data needs escapes.
+
 The development-only `yaml` package is locked with integrity metadata. Oracle
 checks explicitly select YAML 1.2 Core and preserve keys as a Map. They compare
 accepted documents against values generated independently of any parser.

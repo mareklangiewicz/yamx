@@ -47,6 +47,10 @@ Decisions-so-far, and Fog. Link child tickets as sub-issues, with labels
 wayfinder:research, wayfinder:prototype, wayfinder:grilling, or
 wayfinder:task as appropriate.
 
+A spec review for a child ticket also reads the map's Decisions-so-far and
+the tickets it lists, so that a choice already decided there isn't flagged as
+a gap.
+
 Choose the first open, unassigned, unblocked child in map order.
 Claim it with `gh issue edit <number> --add-assignee @me`.
 Resolve it by posting the answer, closing the child, and appending
