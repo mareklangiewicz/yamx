@@ -172,8 +172,8 @@ sh scripts/check.sh
 
 Use `SHELLSPEC=/path/to/shellspec` if it is not on PATH. The CLIs and spec runner
 are invoked through interpreters; executable file permissions are not needed.
-Setup installs the same gate as a local pre-push hook; verify it with
-`sh scripts/setup.sh --verify`. CI also requires Alpine/BusyBox portability,
+Setup installs the quick checks as a local pre-push hook; CI runs the complete
+gate. Verify the setup with `sh scripts/setup.sh --verify`. CI also requires Alpine/BusyBox portability,
 targeted mutation checks, and bounded scaling workloads. ShellSpec and the
 locked YAML oracle are development dependencies only. See
 [docs/quality.md](docs/quality.md) for commands, constraints, and completion rules.

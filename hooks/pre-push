@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-# Git passes the pushed refs on stdin. When every pushed tree already passed the
-# complete gate on a clean checkout (scripts/gate-ledger.mjs), skip the rerun.
-if node scripts/gate-ledger.mjs covers; then exit 0; fi
-exec sh scripts/check.sh
+# Seconds-long checks only: drift, lint, copy guide and page. The complete gate
+# and the heavier jobs run on GitHub runners after the push (docs/quality.md).
+exec sh scripts/check.sh --quick

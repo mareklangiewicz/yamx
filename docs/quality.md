@@ -20,7 +20,7 @@ release with a checked SHA-256; the Alpine gate skips it.
 sh scripts/setup.sh          # npm ci, install local hooks, verify dependencies
 sh scripts/setup.sh --verify # detect missing tools, oracle, or hook configuration
 sh scripts/check.sh          # authoritative fast gate
-sh scripts/check.sh --quick  # seconds: drift, lint, copy guide, page and ledger tests
+sh scripts/check.sh --quick  # seconds: drift, lint, copy guide and page tests; the pre-push hook
 ```
 
 `--quick` is an editing loop, not a gate: it skips the three-language matrix
@@ -65,18 +65,17 @@ against `JSON.stringify`, also through the shell add-on and the Lua CLI;
 `spec/lua_api.lua` checks the Lua API under each Lua. YAMX_IMPL, YAMX_SHELL,
 YAMX_LUA and YAMX_DIR select the target in focused invocations.
 Every target is required; missing tools fail. Independent checks continue after
-failure, and the final exit status aggregates the failures. The local pre-push
-hook runs the same gate as CI. Hooks can be bypassed, so they supplement CI.
+failure, and the final exit status aggregates the failures.
 
-A complete gate that passes on a clean checkout (no staged, unstaged or untracked
-changes, before and after the run) appends HEAD's tree hash to the
-`yamx-gate-pass` ledger in the Git directory. The pre-push hook skips the rerun
-when every pushed commit's tree is in the ledger and runs the full gate otherwise,
-so commit first, then run the gate, then push. A reworded commit keeps its tree.
-A pass recorded with other local tools is trusted as is; CI reruns everything.
-A long hook can outlive the push connection: once `git push` died with SIGPIPE
-after the gate passed and no refs landed (#12). After every push, confirm that
-`git ls-remote origin main` matches `git rev-parse HEAD`.
+CPU-heavy work runs on GitHub runners, not the developer's machine. The
+pre-push hook runs only `--quick`, which catches the usual misses (stale `dist/`
+or copy guide, lint) in seconds. The complete gate is CI's fast job, and the
+Alpine, deep and browser jobs follow; a push to main deploys the page only
+after all of them pass. Run the complete gate locally when a change needs it
+before pushing, for example a new required tool. A long hook once outlived the
+push connection, and `git push` died with SIGPIPE with no refs landed (#12).
+After every push, confirm that `git ls-remote origin main` matches
+`git rev-parse HEAD`.
 The complete three-language matrix takes a few minutes; individual stages
 retain the budgets below rather than a brittle total-time assertion.
 

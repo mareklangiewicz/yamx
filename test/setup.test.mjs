@@ -25,7 +25,7 @@ test('fresh-checkout setup installs a working gate and preserves existing hook c
     assert.equal(installed.status, 0, installed.stderr);
     assert.equal(run('sh', ['scripts/setup.sh', '--verify']).status, 0);
     writeFileSync(join(directory, 'scripts/check.sh'), '#!/bin/sh\nexit 37\n');
-    assert.equal(run('sh', ['hooks/pre-push']).status, 37, 'the hook must propagate a failed gate');
+    assert.equal(run('sh', ['hooks/pre-push']).status, 37, 'the hook must propagate failed checks');
     assert.equal(run('git', ['config', '--local', 'core.hooksPath', 'custom-hooks']).status, 0);
     assert.notEqual(run('sh', ['scripts/setup.sh']).status, 0, 'preserve custom hook configuration');
     assert.equal(run('git', ['config', '--local', '--get', 'core.hooksPath']).stdout.trim(), 'custom-hooks');

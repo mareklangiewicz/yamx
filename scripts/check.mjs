@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { alpineGate } from './gate-env.mjs';
-import { cleanTree, recordPass } from './gate-ledger.mjs';
 import { gateTemporary } from './gate-temp.mjs';
 
 const args = process.argv.slice(2);
@@ -12,14 +11,13 @@ if (args.length > 1 || (args.length && args[0] !== '--quick')) {
   console.error('usage: sh scripts/check.sh [--quick]');
   process.exit(2);
 }
-// --quick runs only the seconds-long drift, lint, guide and page checks. It is a
-// development loop, not a gate: it never records a pass for the pre-push hook.
+// --quick runs only the seconds-long drift, lint, guide and page checks: the
+// editing loop and the pre-push hook.
 const quick = args[0] === '--quick';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const alpine = alpineGate(process.env);
 const temporary = gateTemporary(tmpdir());
 const start = performance.now();
-const startTree = quick ? null : cleanTree(root);
 const failures = [];
 const env = { ...process.env, TMPDIR: temporary };
 const pinnedShellspec = join(root, '.tools/shellspec/shellspec');
@@ -42,7 +40,6 @@ try {
   run('Page examples, playground logic, layouts and build', process.execPath, ['--test', 'test/site.test.mjs']);
   // Lint runs once, in the fast job and locally, with the pinned ShellCheck.
   if (!alpine) run('Static checks', 'sh', ['scripts/lint.sh']);
-  run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
   run('Temporary directories of killed gates', process.execPath, ['--test', 'test/gate-temp.test.mjs']);
   run('Deep job budget', process.execPath, ['--test', 'test/deep-budget.test.mjs']);
   if (!quick) {
@@ -81,9 +78,5 @@ try {
 } finally { rmSync(temporary, { recursive: true, force: true }); }
 const elapsed = ((performance.now() - start) / 1000).toFixed(1);
 console.log(`\n${quick ? 'Quick checks' : 'Gate'}: ${failures.length ? 'FAIL' : 'PASS'} in ${elapsed}s`);
-if (!quick && !failures.length && startTree) {
-  if (recordPass(root, startTree)) console.log(`Recorded tree ${startTree} for the pre-push hook.`);
-  else console.log('Checkout changed during the gate; no pass recorded for the pre-push hook.');
-}
 if (failures.length) console.error(`Failed checks: ${failures.join(', ')}`);
 process.exitCode = failures.length ? 1 : 0;
