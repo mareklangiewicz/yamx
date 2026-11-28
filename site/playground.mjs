@@ -1,6 +1,8 @@
 // Playground state and evaluation, free of any DOM so `node --test` covers it.
 // The page passes in the exact standalone libraries: M input is checked by the
-// M file and B input by the B file; nothing here parses YAMX itself.
+// M file and B input by the B file, with the chosen resolver; nothing here
+// parses YAMX itself.
+import { RESOLVERS } from './libraries.mjs';
 
 /** Live validation stops at this many UTF-16 code units; above it the page
  * offers an explicit Validate action so typing never waits on a large parse. */
@@ -32,7 +34,7 @@ function diagnostic(error) {
 }
 
 /**
- * @param {{ libraries: Record<string, { toJSON(text: string): string, YamxError: Function }>,
+ * @param {{ libraries: Record<string, { toJSON(text: string, resolver: string): string, YamxError: Function }>,
  *   examples: { id: string, profile: string, label: string, text: string }[], liveLimit?: number }} options
  */
 export function createPlayground({ libraries, examples, liveLimit = LIVE_LIMIT }) {
@@ -44,12 +46,15 @@ export function createPlayground({ libraries, examples, liveLimit = LIVE_LIMIT }
   const drafts = new Map(); // example id -> edited text, in memory only
   const current = new Map(profiles.map(profile => [profile, examples.find(e => e.profile === profile).id]));
   let profile = examples[0].profile;
+  let resolver = RESOLVERS[0];
 
   const example = () => byId.get(current.get(profile));
   const playground = {
     profiles: () => profiles,
     examplesFor: of => examples.filter(e => e.profile === of),
+    resolvers: () => RESOLVERS,
     get profile() { return profile; },
+    get resolver() { return resolver; },
     get exampleId() { return example().id; },
     get text() { return drafts.get(example().id) ?? example().text; },
     get edited() { return drafts.has(example().id); },
@@ -57,6 +62,11 @@ export function createPlayground({ libraries, examples, liveLimit = LIVE_LIMIT }
     selectProfile(next) {
       if (!current.has(next)) throw new TypeError(`unknown profile: ${next}`);
       profile = next;
+    },
+    /** Switch resolver; drafts and the current example stay. */
+    selectResolver(next) {
+      if (!RESOLVERS.includes(next)) throw new TypeError(`unknown resolver: ${next}`);
+      resolver = next;
     },
     selectExample(id) {
       const next = byId.get(id);
@@ -76,7 +86,7 @@ export function createPlayground({ libraries, examples, liveLimit = LIVE_LIMIT }
       if (!force && text.length > liveLimit) return { state: 'deferred', size: text.length };
       const library = libraries[profile];
       try {
-        return { state: 'valid', json: library.toJSON(text) };
+        return { state: 'valid', json: library.toJSON(text, resolver) };
       } catch (error) {
         if (!(error instanceof library.YamxError)) throw error; // a bug, not a diagnostic
         return { state: 'invalid', diagnostic: diagnostic(error), fixes: newlineFixes(text) };

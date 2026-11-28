@@ -12,7 +12,7 @@ import { SECTIONS, renderSections } from '../site/sections.mjs';
 import { defaultLayout, layouts } from '../site/layouts/index.mjs';
 import { applyNewlineFix, createPlayground, lineOffset, newlineFixes, pastedLineEndings } from '../site/playground.mjs';
 import { build, libraryFiles, pageExamples, siteData } from '../scripts/site.mjs';
-import { profileLibrary } from '../site/libraries.mjs';
+import { RESOLVERS, profileLibrary } from '../site/libraries.mjs';
 import * as minimal from '../dist/minimal/yamx.mjs';
 import * as minimalTyped from '../dist/minimal/yamx-typed.mjs';
 import * as minimalJson from '../dist/minimal/yamx-json.mjs';
@@ -25,22 +25,40 @@ const B = profileLibrary(balanced, balancedTyped, balancedJson);
 const libraries = { M, B };
 const commit = 'a'.repeat(40);
 
-test('every page example agrees with its profile', () => {
+// The manifest lists each example's expected rejection per resolver; a
+// resolver it does not list must accept the example.
+test('every page example agrees with its profile under each resolver', () => {
   const examples = pageExamples();
-  assert.ok(examples.some(e => e.profile === 'B' && !e.error) && examples.some(e => e.profile === 'M' && !e.error));
+  const valid = (e, resolver) => !e.errors?.[resolver];
+  assert.ok(examples.some(e => e.profile === 'B' && valid(e, 'typed')) && examples.some(e => e.profile === 'M' && valid(e, 'typed')));
   assert.equal(new Set(examples.map(e => e.id)).size, examples.length);
   for (const example of examples) {
+    assert.deepEqual(Object.keys(example.errors ?? {}).filter(r => !RESOLVERS.includes(r)), [], `${example.id}: unknown resolver`);
     const library = libraries[example.profile];
-    if (!example.error) { assert.doesNotThrow(() => library.validate(example.text), example.id); continue; }
-    assert.throws(() => library.validate(example.text), error => error instanceof library.YamxError
-      && error.code === example.error.code && error.line === example.error.line, example.id);
+    for (const resolver of RESOLVERS) {
+      const label = `${example.id} ${resolver}`, expected = example.errors?.[resolver];
+      if (!expected) { assert.doesNotThrow(() => library.validate(example.text, resolver), label); continue; }
+      assert.throws(() => library.validate(example.text, resolver), error => error instanceof library.YamxError
+        && error.code === expected.code && error.line === expected.line, label);
+    }
   }
 });
 
-test('the page leads with a valid B example', () => {
+test('the examples show both core rejections and typed-only rejections', () => {
+  const examples = pageExamples();
+  const typedOnly = examples.filter(e => e.errors?.typed && !e.errors.raw);
+  assert.ok(examples.some(e => e.errors?.typed && e.errors.raw), 'a core rejection');
+  // Norway words, versions and dates: plain spellings typed refuses to guess.
+  for (const spelling of [/: no$/m, /: \d+\.\d+\.\d+$/m, /: \d{4}-\d\d-\d\d$/m])
+    assert.ok(typedOnly.some(e => e.profile === 'B' && spelling.test(e.text)), String(spelling));
+  // Single quotes left the profiles (#13); they appear only as a core rejection.
+  for (const e of examples) if (/'/.test(e.text.replace(/"[^"\n]*"/g, ''))) assert.ok(e.errors?.raw, `${e.id}: single quotes`);
+});
+
+test('the page leads with an example valid under every resolver', () => {
   const [first] = pageExamples();
   assert.equal(first.profile, 'B');
-  assert.equal(first.error, undefined);
+  assert.equal(first.errors, undefined);
 });
 
 const examples = [
@@ -82,6 +100,24 @@ test('evaluation uses the selected profile’s library and its toJSON', () => {
   assert.equal(result.diagnostic.line, 1);
   assert.doesNotMatch(result.diagnostic.message, /^E_/, 'the code is not repeated in the message');
   assert.deepEqual(result.fixes, []);
+});
+
+test('the resolver defaults to typed; raw shows each scalar as its exact text', () => {
+  const p = createPlayground({ libraries, examples });
+  assert.deepEqual(p.resolvers(), ['typed', 'raw']);
+  assert.equal(p.resolver, 'typed');
+  p.edit('country: no\nname: "x"\n');
+  const typed = p.evaluate();
+  assert.deepEqual([typed.state, typed.diagnostic.code, typed.diagnostic.line], ['invalid', 'E_SPELLING', 1]);
+  p.selectResolver('raw');
+  assert.deepEqual(p.evaluate(), { state: 'valid', json: '{\n  "country": "no",\n  "name": "\\"x\\""\n}\n' });
+  assert.equal(p.text, 'country: no\nname: "x"\n', 'the draft survives a resolver switch');
+  p.selectProfile('M');
+  assert.equal(p.resolver, 'raw', 'the resolver is independent of the profile');
+  assert.deepEqual(p.evaluate(), { state: 'valid', json: '{\n  "a": "\\"1\\""\n}\n' });
+  p.edit("a: 'x'\n");
+  assert.equal(p.evaluate().diagnostic.code, 'E_SYNTAX', 'raw still rejects what the core rejects');
+  assert.throws(() => p.selectResolver('json'), TypeError);
 });
 
 test('a missing final LF is offered as an explicit fix, never applied silently', () => {
