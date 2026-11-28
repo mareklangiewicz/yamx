@@ -62,6 +62,9 @@ be written.
 
 - **JavaScript:** strings, booleans, `null` and safe-integer Numbers.
   `import { fromScalar, toScalar } from './yamx-typed.mjs'`.
+  `isSafeIntegerText(text)` (Lua `typed.is_safe_integer_text`) says whether
+  an integer spelling, with an optional `-`, is within ±(2^53−1); it checks
+  the digits, so no conversion rounds first.
 - **Lua:** strings, booleans, integers and the `typed.null` singleton from
   `require('yamx-typed')`. The range is checked on the digits before
   `tonumber`, and Lua 5.4 gets integer subtypes. An integral float such as

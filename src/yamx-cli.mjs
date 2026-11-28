@@ -66,10 +66,7 @@ function leaf(kind, text, line, isRaw) {
   if (kind === 'str') return text;
   if (kind === 'int') {
     if (!/^(0|-?[1-9][0-9]*|-0)$/.test(text)) fail('E_VALUE', line, 'expected a decimal integer');
-    // The digits are checked before conversion, as the shell typed resolver does.
-    const digits = text.replace(/^-/, '');
-    if (digits.length > 16 || (digits.length === 16 && digits > '9007199254740991'))
-      fail('E_RANGE', line, 'integers are limited to +-(2^53-1)');
+    if (!typed.isSafeIntegerText(text)) fail('E_RANGE', line, 'integers are limited to +-(2^53-1)');
     return text === '-0' ? 0 : Number(text); // the value 0, as in every writer
   }
   if (kind === 'bool') return text === 'true' || text === 'false' ? text === 'true' : fail('E_VALUE', line, 'expected true or false');

@@ -193,6 +193,14 @@ test('typed reads null, booleans, safe-integer Numbers and strings', () => {
   fails(() => parse('a: "x"\nb: "\\n"\n', typed.fromScalar, 'M'), 'E_SYNTAX', 2);
 });
 
+test('isSafeIntegerText checks an integer spelling against the safe range by its digits', () => {
+  for (const text of ['0', '-0', '9007199254740991', '-9007199254740991', '999999999999999'])
+    assert.equal(typed.isSafeIntegerText(text), true, text);
+  // A double rounds 9007199254740993 to 2^53; the digits decide first.
+  for (const text of ['9007199254740992', '-9007199254740993', '10000000000000000'])
+    assert.equal(typed.isSafeIntegerText(text), false, text);
+});
+
 test('typed writes -0 as 0 and rejects values it cannot represent, with the node number and path', () => {
   assert.equal(generate(new Map([['z', -0]]), typed.toScalar), 'z: 0\n');
   for (const value of [1.5, NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53)])

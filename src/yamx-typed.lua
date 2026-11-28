@@ -17,8 +17,11 @@ local excluded = { null = true, ['true'] = true, ['false'] = true, yes = true, n
 local function plain_string(text)
   return text:find('^[A-Za-z_/]') ~= nil and not excluded[text:lower()]
 end
--- The range is checked on the digits, before tonumber can round a Lua 5.1 double.
-local function safe(digits)
+-- Whether an integer spelling, with an optional `-`, is within +-(2^53-1).
+-- It checks the digits, before tonumber can round a Lua 5.1 double; the CLI's
+-- record reader uses it too.
+function M.is_safe_integer_text(text)
+  local digits = text:gsub('^%-', '')
   return #digits < 16 or (#digits == 16 and digits <= '9007199254740991')
 end
 
@@ -40,7 +43,7 @@ function M.from_scalar(scalar)
   if word ~= nil then return word end
   -- Explicit ranges throughout: %a and %d follow the C library locale.
   if scalar == '0' or scalar:find('^%-?[1-9][0-9]*$') then
-    if not safe((scalar:gsub('^%-', ''))) then return nil, 'E_RANGE', 'integers are limited to +-(2^53-1)' end
+    if not M.is_safe_integer_text(scalar) then return nil, 'E_RANGE', 'integers are limited to +-(2^53-1)' end
     return tonumber(scalar)
   end
   if scalar == '-0' then return nil, 'E_RANGE', '-0 is not an integer in every reader' end

@@ -125,6 +125,12 @@ same(value, map({ { 'a', null }, { 'b', true }, { 'c', -42 }, { 'd', 'YAMX' }, {
 if math.type then assert(math.type(value[3][2]) == 'integer', 'Lua 5.4 reads integers as integers') end
 value = yamx.parse('max: 9007199254740991\nmin: -9007199254740991\n', typed.from_scalar)
 assert(value[1][2] == 2 ^ 53 - 1 and value[2][2] == 1 - 2 ^ 53, 'the safe range is exact')
+for _, text in ipairs({ '0', '-0', '9007199254740991', '-9007199254740991', '999999999999999' }) do
+  assert(typed.is_safe_integer_text(text) == true, text)
+end
+for _, text in ipairs({ '9007199254740992', '-9007199254740993', '10000000000000000' }) do
+  assert(typed.is_safe_integer_text(text) == false, text)
+end
 -- 9007199254740993 rounds to 2^53 as a Lua 5.1 double; the digits are checked first.
 fails('E_RANGE', 3, 'a[2]', yamx.parse, 'a:\n  - 1\n  - 9007199254740993\n', typed.from_scalar)
 fails('E_SPELLING', 1, 'a', yamx.parse, 'a: No\n', typed.from_scalar)

@@ -11,8 +11,13 @@ const excluded = new Set(['null', 'true', 'false', 'yes', 'no', 'on', 'off', 'y'
 // A plain scalar reads as itself exactly when this holds; the words null, true
 // and false are excluded, and integers never start with a letter, _ or /.
 const plainString = text => /^[A-Za-z_/]/.test(text) && !excluded.has(text.toLowerCase());
-// The range is checked on the digits, so no conversion can round first.
-const safe = digits => digits.length < 16 || (digits.length === 16 && digits <= '9007199254740991');
+// Whether an integer spelling, with an optional `-`, is within +-(2^53-1).
+// It checks the digits, so no conversion can round first; the CLI's record
+// reader uses it too.
+export function isSafeIntegerText(text) {
+  const digits = text.replace(/^-/, '');
+  return digits.length < 16 || (digits.length === 16 && digits <= '9007199254740991');
+}
 
 // A double-quoted scalar is a string. The core guarantees that every
 // backslash has a following character, so pairs decode left to right.
@@ -23,7 +28,7 @@ export function fromScalar(scalar) {
   if (scalar[0] === '"') return decode(scalar);
   if (words.has(scalar)) return words.get(scalar);
   if (/^(0|-?[1-9][0-9]*)$/.test(scalar)) {
-    if (!safe(scalar.replace(/^-/, ''))) reject('E_RANGE', 'integers are limited to +-(2^53-1)');
+    if (!isSafeIntegerText(scalar)) reject('E_RANGE', 'integers are limited to +-(2^53-1)');
     return Number(scalar);
   }
   if (scalar === '-0') reject('E_RANGE', '-0 is not an integer in every reader');
