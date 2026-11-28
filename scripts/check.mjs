@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { alpineGate } from './gate-env.mjs';
 import { cleanTree, recordPass } from './gate-ledger.mjs';
 
 const args = process.argv.slice(2);
@@ -14,6 +15,7 @@ if (args.length > 1 || (args.length && args[0] !== '--quick')) {
 // development loop, not a gate: it never records a pass for the pre-push hook.
 const quick = args[0] === '--quick';
 const root = fileURLToPath(new URL('../', import.meta.url));
+const alpine = alpineGate(process.env);
 const temporary = mkdtempSync(join(tmpdir(), 'yamx-check-'));
 const start = performance.now();
 const startTree = quick ? null : cleanTree(root);
@@ -38,7 +40,7 @@ try {
   run('Copy guide examples and links', process.execPath, ['--test', 'test/copy-guide.test.mjs']);
   run('Page examples, playground logic, layouts and build', process.execPath, ['--test', 'test/site.test.mjs']);
   // Lint runs once, in the fast job and locally, with the pinned ShellCheck.
-  if (!env.YAMX_BUSYBOX) run('Static checks', 'sh', ['scripts/lint.sh']);
+  if (!alpine) run('Static checks', 'sh', ['scripts/lint.sh']);
   run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
   run('Deep job budget', process.execPath, ['--test', 'test/deep-budget.test.mjs']);
   if (!quick) {
@@ -51,8 +53,8 @@ try {
         run(`Standalone ${profile}: ${shell}`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', shell]);
     }
     // mawk differs from gawk, the usual host awk; BusyBox awk runs in the
-    // Alpine gate (YAMX_BUSYBOX), which has no mawk.
-    if (!env.YAMX_BUSYBOX) {
+    // Alpine gate, which has no mawk.
+    if (!alpine) {
       const shim = join(temporary, 'mawk-shim');
       mkdirSync(shim);
       writeFileSync(join(shim, 'awk'), '#!/bin/sh\nexec mawk "$@"\n', { mode: 0o755 });
@@ -71,7 +73,7 @@ try {
     run('JS API, independent YAML readers and JSON.stringify', process.execPath, ['--test', 'spec/api.test.mjs']);
     for (const profile of ['M', 'B']) {
       run(`Standalone ${profile}: JavaScript`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--js']);
-      if (env.YAMX_BUSYBOX) run(`Standalone ${profile}: BusyBox ash`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', '/bin/ash']);
+      if (alpine) run(`Standalone ${profile}: BusyBox ash`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', '/bin/ash']);
     }
   }
 } finally { rmSync(temporary, { recursive: true, force: true }); }

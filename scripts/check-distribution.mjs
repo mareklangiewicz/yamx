@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { alpineGate } from './gate-env.mjs';
 import { isolate } from './isolated-distribution.mjs';
 import { root } from './distribute.mjs';
 
@@ -29,7 +30,7 @@ function run(label, command, args, extra = {}) {
 }
 const cli = language => join(temporary.directory, `${language}-cli`);
 try {
-  const shells = onlyShell ? [onlyShell] : all ? ['dash', 'bash', 'zsh', ...(env.YAMX_BUSYBOX ? ['/bin/ash'] : [])] : [];
+  const shells = onlyShell ? [onlyShell] : all ? ['dash', 'bash', 'zsh', ...(alpineGate(env) ? ['/bin/ash'] : [])] : [];
   for (const shell of shells) {
     run(`Standalone ${profile} specification: ${shell}`, shellspec, ['--format', 'progress', '--skip-message', 'quiet', 'spec'],
       { YAMX_IMPL: 'shell', YAMX_SHELL: shell, YAMX_DIR: cli('shell') });
