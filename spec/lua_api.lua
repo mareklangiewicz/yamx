@@ -1,126 +1,172 @@
--- Public API contracts, executed unchanged on Lua 5.1, LuaJIT and Lua 5.4.
-local standalone = arg[1] ~= nil
-local y = dofile(arg[1] or 'src/yamx.lua')
-local function rejects(code, line, fn)
-  local ok, e = pcall(fn)
-  assert(not ok, 'expected rejection')
-  assert(y.is_error(e), tostring(e))
-  assert(e.code == code, tostring(e))
-  if line then assert(e.line == line, tostring(e)) end
-  assert(tostring(e):match('^' .. code .. ' line %d+:'))
-end
-local function badvalue(value, code)
-  rejects(code or 'E_STRING', nil, function() y.generate(value, 'B') end)
-end
-if not standalone then
-  local parsed = y.parse("z: ''\na: '  x  '\n", 'M')
-  assert(parsed[1][1] == 'z' and parsed[1][2] == '')
-  assert(parsed[2][1] == 'a' and parsed[2][2] == '  x  ')
-  assert(y.generate(parsed, 'M') == "z: ''\na: '  x  '\n")
-  assert(y.validate("a: 'x'\n", 'M') == nil)
-  assert(y.generate_transport(parsed, 'M') == 'z\t\na\t  x  \n')
-  assert(y.generate(y.parse_transport('a\tx\n', 'M'), 'M') == "a: 'x'\n")
-end
-local doc = "z: null\na:\n  - false\n  - []\n  - {}\n  - 'can''t'\nnumber: 9007199254740991\nnegative: -9007199254740991\nzero: -0\n"
-local b = y.parse(doc, 'B')
-assert(y.kind(b) == 'map' and b[1][1] == 'z' and b[1][2] == y.null)
-assert(y.kind(b[2][2]) == 'seq' and b[2][2][1] == false)
-assert(y.kind(b[2][2][2]) == 'seq' and y.kind(b[2][2][3]) == 'map')
-assert(b[2][2][4] == "can't")
-assert(b[3][2] == 9007199254740991 and b[4][2] == -9007199254740991 and b[5][2] == 0)
-local expected = doc:gsub('zero: %-0', 'zero: 0')
-assert(y.generate(b, 'B') == expected)
-assert(y.validate(doc, 'B') == nil)
-assert(y.generate(y.seq({ y.null, false, y.map(), y.seq() }), 'B') == '- null\n- false\n- {}\n- []\n')
-assert(y.generate(y.parse('[]\n', 'B'), 'B') == '[]\n')
-assert(y.generate(y.parse('{}\n', 'B'), 'B') == '{}\n')
-local shared = y.map({ { 'name', 'x' } })
-assert(y.generate(y.seq({ shared, shared }), 'B') == '-\n  name: \'x\'\n-\n  name: \'x\'\n')
-assert(y.generate(y.map({ {'kind', 'x'}, {'null_value', y.null} }), 'B') == "kind: 'x'\nnull_value: null\n")
--- Every byte: independently expected scalar acceptance, preservation, and
--- rejection in comments too (the byte gate precedes comment skipping).
-for byte = 0, 255 do
-  local c = string.char(byte)
-  local printable = byte >= 32 and byte <= 126
-  local quoted = byte == 39 and "''" or c
-  local input = "value: '" .. quoted .. "'\n"
-  local ok, result = pcall(y.parse, input, 'B')
-  assert(ok == printable, 'B byte ' .. byte)
-  if ok then assert(result[1][2] == c) end
-  if not standalone then
-    local m = "value: '" .. c .. "'\n"
-    ok, result = pcall(y.parse, m, 'M')
-    assert(ok == (printable and byte ~= 39), 'M byte ' .. byte)
-    if ok then assert(result[1][2] == c) end
+-- Lua API contract of the core (#24), its typed resolver (#25) and JSON
+-- export (#26): the untyped view, the per-scalar hook seam, generate checks
+-- and native values. Run from the repository root:
+--   lua5.1 spec/lua_api.lua (also luajit, lua5.4)
+package.path = 'src/?.lua;' .. package.path
+local yamx = require('yamx')
+local raw = yamx.raw
+
+local function same(actual, expected, label)
+  if type(actual) ~= type(expected) or (type(actual) ~= 'table' and actual ~= expected) then
+    error((label or '') .. ': expected ' .. tostring(expected) .. ', got ' .. tostring(actual), 2)
   end
-  if not printable and byte ~= 10 then
-    rejects('E_CHARACTER', 2, function() y.validate('a: x\n# ' .. c .. '\n', 'B') end)
+  if type(actual) == 'table' then
+    if yamx.kind(actual) ~= yamx.kind(expected) then error((label or '') .. ': kinds differ', 2) end
+    for i = 1, math.max(#actual, #expected) do same(actual[i], expected[i], (label or '') .. '[' .. i .. ']') end
   end
 end
-rejects('E_DUPLICATE', 4, function() y.parse('# comment\na: 1\n\na: 2\n', 'B') end)
-rejects('E_NEWLINE', 2, function() y.parse('a: x\nb: x', 'B') end)
-if not standalone then
-  rejects('E_EMPTY', 1, function() y.generate({}, 'M') end)
-  rejects('E_SYNTAX', 1, function() y.generate({[2] = {'a', 'x'}}, 'M') end)
-  rejects('E_SYNTAX', 1, function() y.generate({{'a', 'x', 'extra'}}, 'M') end)
-  rejects('E_STRING', 1, function() y.generate({{'a', "can't"}}, 'M') end)
-  rejects('E_DUPLICATE', 2, function() y.generate({{'a', 'x'}, {'a', 'y'}}, 'M') end)
-end
-badvalue({})
-badvalue(y.null, 'E_SYNTAX')
-badvalue('x', 'E_SYNTAX')
-badvalue(y.seq({ 1.5 }))
-badvalue(y.seq({ 0/0 }))
-badvalue(y.seq({ math.huge }))
-badvalue(y.seq({ 9007199254740992 }))
-badvalue(y.seq({ function() end }))
-badvalue(y.seq({ '\t' }))
-badvalue(y.map({ { 'true', 'x' } }), 'E_KEY')
-badvalue(y.map({ { 1, 'x' } }), 'E_KEY')
-badvalue(y.map({ { 'a', 'x' }, { 'a', 'y' } }), 'E_DUPLICATE')
-badvalue(y.map({ { 'a' } }), 'E_SYNTAX')
-badvalue(y.seq({[2] = 'hole'}), 'E_SYNTAX')
-badvalue(y.seq({field = 'extra'}), 'E_SYNTAX')
-local cycle = y.seq(); cycle[1] = cycle
-badvalue(cycle, 'E_SYNTAX')
-local mapcycle = y.map(); mapcycle[1] = { 'self', mapcycle }
-badvalue(mapcycle, 'E_SYNTAX')
-local too_deep = 'leaf'
-for _ = 1, 33 do too_deep = y.seq({ too_deep }) end
-badvalue(too_deep, 'E_DEPTH')
--- Metamethods must not manufacture missing values or execute during generation.
-local fake = setmetatable({}, { __index = function() error('unexpected __index') end })
-badvalue(fake)
-if not standalone then rejects('E_SYNTAX', nil, function() y.generate({fake}, 'M') end) end
-for _, fn in ipairs({y.parse, y.validate, y.generate, y.parse_transport, y.generate_transport}) do
-  assert(not pcall(fn, {}, 'X'))
-end
-assert(not pcall(y.parse, {}))
-assert(not pcall(y.map, 'x'))
-assert(not pcall(y.seq, y.map()))
--- B is the default in both the combined and the standalone B library.
-do
-  local b = y.parse("a: false\n")
-  assert(y.kind(b) == 'map' and b[1][2] == false)
-  assert(y.generate(b) == "a: false\n")
-  assert(y.to_json("a: false\n") == '{\n  "a": false\n}\n')
-end
-if standalone then
-  for _, fn in ipairs({y.parse, y.validate, y.generate, y.parse_transport, y.generate_transport}) do
-    assert(not pcall(fn, {}, 'M'))
+local function fails(code, line, path, f, ...)
+  local ok, err = pcall(f, ...)
+  if ok then error('expected ' .. code .. ' line ' .. line, 2) end
+  if not yamx.is_error(err) or err.code ~= code or err.line ~= line or (path and err.path ~= path) then
+    error('expected ' .. code .. ' line ' .. line .. ' at ' .. tostring(path) .. ', got ' .. tostring(err), 2)
+  end
+  if tostring(err):sub(1, #code + #tostring(line) + 8) ~= code .. ' line ' .. line .. ': ' then
+    error('unstable diagnostic prefix: ' .. tostring(err), 2)
   end
 end
--- One-way JSON export: decoded types, empty collections and nested closings.
-local b_text = "__proto__:\n  constructor: 'a\"b\\c'\n  count: 9007199254740991\n  list:\n    - -0\n    - []\n    - {}\nlast: null\n"
-assert(y.to_json(b_text, 'B') == '{\n  "__proto__": {\n    "constructor": "a\\"b\\\\c",\n    "count": 9007199254740991,\n'
-  .. '    "list": [\n      0,\n      [],\n      {}\n    ]\n  },\n  "last": null\n}\n')
-assert(y.to_json('[]\n', 'B') == '[]\n' and y.to_json('{}\n', 'B') == '{}\n')
-rejects('E_DUPLICATE', 3, function() y.to_json('a:\n  b: 1\n  b: 2\n', 'B') end)
-if not standalone then
-local m_text = "count: '123'\n__proto__: 'say \"hi\" C:\\'\nconstructor: ''\n"
-  assert(y.to_json(m_text, 'M') == '{\n  "count": "123",\n  "__proto__": "say \\"hi\\" C:\\\\",\n  "constructor": ""\n}\n')
-  rejects('E_DUPLICATE', 2, function() y.to_json("a: 'x'\na: 'y'\n", 'M') end)
-  rejects('E_NEWLINE', 1, function() y.to_json("a: 'x'", 'M') end)
-  assert(not pcall(y.to_json, {}))
+local function argument_error(f, ...)
+  local ok, err = pcall(f, ...)
+  if ok or yamx.is_error(err) then error('expected an argument error', 2) end
 end
+local map, seq = yamx.map, yamx.seq
+
+-- The untyped view: tagged ordered maps of plain strings; no null exists.
+local text = 'name: YAMX\nflag: "yes"\nitems:\n  - 3\n  - {}\n  -\n    k: "a\\"b" # c\nempty: []\n'
+local value = yamx.parse(text)
+same(value, map({ { 'name', 'YAMX' }, { 'flag', '"yes"' },
+  { 'items', seq({ '3', map(), map({ { 'k', '"a\\"b"' } }) }) }, { 'empty', seq() } }), 'untyped view')
+assert(yamx.validate(text) == nil)
+assert(yamx.null == nil, 'null belongs to the typed resolver')
+
+-- The hook sees each scalar once, never keys or empty collections.
+local seen = {}
+same(yamx.parse('a: x\nb:\n  - "y"\n  - []\n', function(s) seen[#seen + 1] = s; return #s end),
+  map({ { 'a', 1 }, { 'b', seq({ 3, seq() }) } }), 'hook values')
+same(seen, { 'x', '"y"' }, 'hook calls')
+
+-- A rejection is `return nil, code, message`; the core adds the line and path.
+local function no_norway(s) if s == 'NO' then return nil, 'E_SPELLING', 'write "NO"' end return s end
+fails('E_SPELLING', 4, 'countries[2]', yamx.parse, 'countries:\n  - GB\n  # comment\n  - NO\n', no_norway)
+fails('E_SPELLING', 4, 'a.b[1].c', yamx.parse, 'a:\n  b:\n    -\n      c: NO\n', no_norway)
+fails('E_SPELLING', 2, 'top', yamx.parse, 'a: "x"\ntop: "NO"\n',
+  function(s) if s == '"NO"' then return nil, 'E_SPELLING', 'no' end return s end, 'M')
+-- false is a value, not a rejection; nil without a code is a resolver bug.
+same(yamx.parse('a: x\n', function() return false end), map({ { 'a', false } }), 'false value')
+argument_error(yamx.parse, 'a: x\n', function() return nil end)
+
+-- Argument errors are Lua errors, not document errors.
+argument_error(yamx.parse, 'a: x\n', 'raw')
+argument_error(yamx.parse, 'a: x\n', nil, 'X')
+argument_error(yamx.parse, 42)
+argument_error(yamx.generate, map())
+argument_error(yamx.generate, map(), raw)
+argument_error(yamx.map, setmetatable({}, {}))
+
+-- Generate: canonical B layout; errors carry preorder node numbers.
+local shared = seq({ 'x' })
+assert(yamx.generate(map({ { 'a', shared }, { 'b', shared }, { 'c', seq({ map(), seq(), map({ { 'd', '"q"' } }) }) } }),
+  raw.to_scalar) == 'a:\n  - x\nb:\n  - x\nc:\n  - {}\n  - []\n  -\n    d: "q"\n')
+assert(yamx.generate(seq(), raw.to_scalar) == '[]\n')
+assert(yamx.generate(map(), raw.to_scalar) == '{}\n')
+fails('E_VALUE', 5, 'b[1]', yamx.generate, map({ { 'a', seq({ 'x' }) }, { 'b', seq({ 5 }) } }), raw.to_scalar)
+fails('E_SCALAR', 5, 'b[1]', yamx.generate, map({ { 'a', seq({ 'x' }) }, { 'b', seq({ 'a: b' }) } }), raw.to_scalar)
+fails('E_KEY', 3, nil, yamx.generate, map({ { 'a', 'x' }, { 'Yes', 'y' } }), raw.to_scalar)
+fails('E_DUPLICATE', 3, 'a', yamx.generate, map({ { 'a', 'x' }, { 'a', 'y' } }), raw.to_scalar)
+fails('E_SYNTAX', 1, nil, yamx.generate, 'x', raw.to_scalar)
+fails('E_SYNTAX', 1, nil, yamx.generate, { 'x' }, raw.to_scalar)
+for _, leaf in ipairs({ 0, 1.5, true, false, {}, function() end, coroutine.create(function() end) }) do
+  fails('E_VALUE', 2, '[1]', yamx.generate, seq({ leaf }), raw.to_scalar)
+end
+local cycle = map()
+cycle[1] = { 'self', cycle }
+fails('E_SYNTAX', 2, 'self', yamx.generate, cycle, raw.to_scalar)
+fails('E_SYNTAX', 1, nil, yamx.generate, seq({ 'a', nil, 'c' }), raw.to_scalar)
+local extra = seq({ 'a' })
+extra.name = 'x'
+fails('E_SYNTAX', 1, nil, yamx.generate, extra, raw.to_scalar)
+fails('E_SYNTAX', 2, nil, yamx.generate, map({ { 'a' } }), raw.to_scalar)
+local deep = 'x'
+for _ = 1, 32 do deep = seq({ deep }) end
+assert(#yamx.parse(yamx.generate(deep, raw.to_scalar)) == 1)
+fails('E_DEPTH', 34, nil, yamx.generate, seq({ deep }), raw.to_scalar)
+fails('E_SCALAR', 2, '[1]', yamx.generate, seq({ 'x' }), function() return 'x\ny' end)
+
+-- is_scalar is the one scalar check, per profile.
+for _, s in ipairs({ 'x', '-5', 'a:b', 'a#b', '"a b"', '""', '"\\q"', '"\\""', 'C:\\x', '~', "Marek's" }) do
+  assert(yamx.is_scalar(s), s)
+end
+for _, s in ipairs({ '', ' x', 'x ', 'a: b', 'a:', 'a #b', '-', '- x', "'x'", '"x', '"x"y', '"\\"', '[]', '{}',
+  '#x', 'x\ty', 'x\ny', '\195\169', 1 }) do
+  assert(not yamx.is_scalar(s), tostring(s))
+end
+assert(yamx.is_scalar('"x"', 'M') and not yamx.is_scalar('x', 'M') and not yamx.is_scalar('"a\\b"', 'M'))
+for _, k in ipairs({ '$schema', '/path', 'a.b', 'A-b_c', '_', 'Yesno' }) do assert(yamx.is_key(k), k) end
+for _, k in ipairs({ '', 'NO', 'Yes', 'oN', 'Y', 'n', 'NULL', '1a', '.a', '-a', 'a b', 1 }) do
+  assert(not yamx.is_key(k), tostring(k))
+end
+
+-- YAM(M) shares the untyped view.
+value = yamx.parse('name: "yamx"\n$id: ""\n', nil, 'M')
+same(value, map({ { 'name', '"yamx"' }, { '$id', '""' } }), 'M view')
+assert(yamx.generate(value, raw.to_scalar, 'M') == 'name: "yamx"\n$id: ""\n')
+fails('E_SCALAR', 2, 'a', yamx.generate, map({ { 'a', 'plain' } }), raw.to_scalar, 'M')
+fails('E_SYNTAX', 2, 'a', yamx.generate, map({ { 'a', map() } }), raw.to_scalar, 'M')
+fails('E_EMPTY', 1, nil, yamx.generate, map(), raw.to_scalar, 'M')
+
+-- Typed resolver (#25): spellings and records are in spec/typed_spec.sh;
+-- these are the native Lua values.
+local typed = require('yamx-typed')
+local null = typed.null
+value = yamx.parse('a: null\nb: true\nc: -42\nd: YAMX\ne: "123"\nf:\n  - false\n  - "q \\" \\\\"\n', typed.from_scalar)
+assert(value[1][2] == null, 'the one null singleton')
+same(value, map({ { 'a', null }, { 'b', true }, { 'c', -42 }, { 'd', 'YAMX' }, { 'e', '123' },
+  { 'f', seq({ false, 'q " \\' }) } }), 'typed view')
+if math.type then assert(math.type(value[3][2]) == 'integer', 'Lua 5.4 reads integers as integers') end
+value = yamx.parse('max: 9007199254740991\nmin: -9007199254740991\n', typed.from_scalar)
+assert(value[1][2] == 2 ^ 53 - 1 and value[2][2] == 1 - 2 ^ 53, 'the safe range is exact')
+-- 9007199254740993 rounds to 2^53 as a Lua 5.1 double; the digits are checked first.
+fails('E_RANGE', 3, 'a[2]', yamx.parse, 'a:\n  - 1\n  - 9007199254740993\n', typed.from_scalar)
+fails('E_SPELLING', 1, 'a', yamx.parse, 'a: No\n', typed.from_scalar)
+fails('E_ESCAPE', 1, 'a', yamx.parse, 'a: "\\t"\n', typed.from_scalar)
+
+assert(yamx.generate(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'q', 'no' } }), typed.to_scalar)
+  == 'z: 0\nf: 3\nu: null\nq: "no"\n', 'integral floats are integers; -0 is written 0')
+for _, v in ipairs({ 1.5, 0 / 0, math.huge, -math.huge, 2 ^ 53, -2 ^ 53 }) do
+  fails('E_RANGE', 4, 'v[1]', yamx.generate, map({ { 'a', 1 }, { 'v', seq({ v }) } }), typed.to_scalar)
+end
+for _, v in ipairs({ 'a\nb', 'a\tb', 'caf\195\169', '\0' }) do
+  fails('E_STRING', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
+end
+for _, v in ipairs({ print, coroutine.create(function() end), io.stdout, {}, setmetatable({}, {}) }) do
+  fails('E_VALUE', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar)
+end
+assert(yamx.generate(map({ { 'a', 'x' }, { 'b', '' } }), typed.to_scalar, 'M') == 'a: "x"\nb: ""\n')
+for _, v in ipairs({ 1, true, null, 'say "hi"' }) do
+  fails('E_SCALAR', 2, 'v', yamx.generate, map({ { 'v', v } }), typed.to_scalar, 'M')
+end
+
+-- parse(generate(v)) is v, and generating it again gives the same text.
+value = map({ { 'name', 'YAMX' }, { 'home', '$HOME' }, { 'n_', seq({ 0, -1, 2 ^ 53 - 1, true, null }) },
+  { 'q', '"a" \\ b' }, { 'e', '' }, { 'nested', seq({ map({ { 'x', 'on' } }), seq() }) } })
+local text = yamx.generate(value, typed.to_scalar)
+local back = yamx.parse(text, typed.from_scalar)
+same(back, value, 'typed round trip')
+assert(back[3][2][5] == null)
+assert(yamx.generate(back, typed.to_scalar) == text, 'stable after one round')
+
+-- JSON export (#26): format and records are in spec/json_spec.sh.
+local json = require('yamx-json')
+assert(json.to_json(map({ { 'z', -0.0 }, { 'f', 3.0 }, { 'u', null }, { 'e', seq() }, { 'q', 'a"\\' } }))
+  == '{\n  "z": 0,\n  "f": 3,\n  "u": null,\n  "e": [],\n  "q": "a\\"\\\\"\n}\n')
+assert(json.to_json(yamx.parse('a: "x"\n')) == '{\n  "a": "\\"x\\""\n}\n', 'raw values are strings')
+assert(json.to_json(map()) == '{}\n' and json.to_json(seq()) == '[]\n')
+fails('E_RANGE', 4, 'v[1]', json.to_json, map({ { 'a', 1 }, { 'v', seq({ 1.5 }) } }))
+fails('E_STRING', 2, 'v', json.to_json, map({ { 'v', 'caf\195\169' } }))
+fails('E_VALUE', 2, 'v', json.to_json, map({ { 'v', {} } }))
+fails('E_DUPLICATE', 3, 'a', json.to_json, map({ { 'a', 1 }, { 'a', 2 } }))
+-- The null that to_json knows is the one require('yamx-typed') shares.
+local doc = yamx.parse('a: null\nb:\n  - 1\n  - true\n', typed.from_scalar)
+assert(json.to_json(doc) == '{\n  "a": null,\n  "b": [\n    1,\n    true\n  ]\n}\n')
+
 print('Lua API contracts passed')

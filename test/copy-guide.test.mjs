@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { root } from '../scripts/distribute.mjs';
-import { example, exampleOutput, rawBase, targets } from '../scripts/copy-guide.mjs';
+import { example, output, rawBase, targets } from '../scripts/copy-guide.mjs';
 import { profileFolders, usagePaths } from '../scripts/usage-paths.mjs';
 
 const guide = (directory, ...args) => {
@@ -71,10 +71,10 @@ cat "$YAMX_DIST/\${url#"$YAMX_RAW_BASE"/}" > "\${url##*/}"
       assert.equal(r.signal, null, label);
       assert.equal(r.stderr, '', label);
       assert.equal(r.status, 0, label);
-      assert.equal(r.stdout, exampleOutput, label);
+      assert.equal(r.stdout, output(key), label);
       assert.deepEqual(readFileSync(fetched, 'utf8').trimEnd().split('\n'), files.map(name => `${rawBase}/${folder}/${name}`), label);
       for (const name of files) assert.equal(readFileSync(join(work, name), 'utf8'), readFileSync(join(root, 'dist', folder, name), 'utf8'));
-      const own = new Set([...files, 'config.yaml', 'example.mjs', 'example.lua']);
+      const own = new Set([...files, 'config.yaml', 'records', 'example.mjs', 'example.lua']);
       for (const name of readdirSync(work)) assert.ok(own.has(name), `${label}: unexpected ${name}`);
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }

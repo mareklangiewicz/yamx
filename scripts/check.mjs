@@ -40,33 +40,28 @@ try {
   run('Static checks', 'sh', ['scripts/lint.sh']);
   run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
   if (!quick) {
+    // Skip lists are expected: shell-only groups, and one profile standalone.
+    const spec = ['--format', 'progress', '--skip-message', 'quiet', 'spec'];
     for (const shell of ['dash', 'bash', 'zsh']) {
       run(`Required shell: ${shell}`, shell, ['-c', 'exit 0']);
-      run(`YAM(M) and YAM(B) specifications: ${shell}`, shellspec, ['--format', 'progress', 'spec'], {
-        YAMX_IMPL: 'shell', YAMX_SHELL: shell,
-      });
-      run(`API, bytes, generated cases, CLI: ${shell}`, process.execPath,
-        ['--test', 'spec/balanced.test.mjs', 'spec/api.test.mjs', 'spec/cli.test.mjs', 'spec/generated.test.mjs', 'spec/interop.test.mjs'],
-        { YAMX_SHELL: shell });
+      run(`Shared specification: ${shell}`, shellspec, spec, { YAMX_IMPL: 'shell', YAMX_SHELL: shell });
       for (const profile of ['M', 'B'])
         run(`Standalone ${profile}: ${shell}`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', shell]);
     }
+    const luaFiles = ['yamx', 'yamx-typed', 'yamx-json', 'yamx-cli'].map(name => `'src/${name}.lua'`).join(', ');
     for (const lua of ['lua5.1', 'luajit', 'lua5.4']) {
-      run(`Lua syntax: ${lua}`, lua, ['-e', "for _, f in ipairs({ 'src/yamx.lua', 'src/cli.lua', 'spec/lua_api.lua', 'src/next/yamx.lua', 'src/next/yamx-typed.lua', 'src/next/yamx-json.lua', 'spec/next/driver.lua', 'spec/next/lua_api.lua' }) do assert(loadfile(f)) end"]);
-      run(`Lua shared specification: ${lua}`, shellspec, ['--format', 'progress', 'spec'],
-        { YAMX_IMPL: 'lua', YAMX_LUA: lua });
-      run(`Lua API and CLI contracts: ${lua}`, process.execPath,
-        ['--test', 'spec/lua.test.mjs', 'spec/balanced.test.mjs', 'spec/cli.test.mjs'], { YAMX_LUA: lua });
-      run(`Next core Lua API: ${lua}`, lua, ['spec/next/lua_api.lua']);
+      run(`Lua syntax: ${lua}`, lua, ['-e', `for _, f in ipairs({ ${luaFiles}, 'spec/lua_api.lua' }) do assert(loadfile(f)) end`]);
+      run(`Shared specification: ${lua}`, shellspec, spec, { YAMX_IMPL: 'lua', YAMX_LUA: lua });
+      run(`Lua API: ${lua}`, lua, ['spec/lua_api.lua']);
       for (const profile of ['M', 'B'])
         run(`Standalone ${profile}: ${lua}`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--lua', lua]);
     }
+    run('Shared specification: JavaScript', shellspec, spec, { YAMX_IMPL: 'js' });
+    run('JS API, independent YAML readers and JSON.stringify', process.execPath, ['--test', 'spec/api.test.mjs']);
     for (const profile of ['M', 'B']) {
       run(`Standalone ${profile}: JavaScript`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--js']);
       if (env.YAMX_BUSYBOX) run(`Standalone ${profile}: BusyBox ash`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', '/bin/ash']);
     }
-    run('JavaScript shared specification', shellspec, ['--format', 'progress', 'spec'], { YAMX_IMPL: 'js' });
-    run('Next core JS API and independent YAML reader', process.execPath, ['--test', 'spec/next/api.test.mjs']);
   }
 } finally { rmSync(temporary, { recursive: true, force: true }); }
 const elapsed = ((performance.now() - start) / 1000).toFixed(1);
