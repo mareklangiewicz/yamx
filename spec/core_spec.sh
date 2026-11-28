@@ -318,13 +318,18 @@ Describe 'Core parser and raw resolver (#24)'
   Describe 'bytes'
     Skip if 'YAM(B) examples' without_b
     Context 'unsupported bytes'
-      # Printable ASCII and LF only: no TAB, CR, NUL, DEL or UTF-8.
+      # Printable ASCII and LF, plus UTF-8 inside double quotes: no TAB, CR,
+      # NUL or DEL anywhere.
       Parameters
         'a: x\tb\n' 'E_CHARACTER line 1:'
         'a: x\nb: y\r\n' 'E_CHARACTER line 2:'
         'a: x\nb: y\0z\n' 'E_CHARACTER line 2:'
         'a: x\0177\n' 'E_CHARACTER line 1:'
-        'a: caf\0303\0251\n' 'E_CHARACTER line 1:'
+        'a: "x\0177"\n' 'E_CHARACTER line 1:'
+        'a: x\nb: "y\0z"\n' 'E_CHARACTER line 2:'
+        'a: x\nb: "y\tz"\n' 'E_CHARACTER line 2:'
+        'a: x\nb: "y\rz"\n' 'E_CHARACTER line 2:'
+        'a: x\nb: "y\0033z"\n' 'E_CHARACTER line 2:'
         'a: x\nb: y' 'E_NEWLINE line 2:'
         '' 'E_EMPTY line 1:'
       End
@@ -335,6 +340,97 @@ Describe 'Core parser and raw resolver (#24)'
         The output should be blank
         The stderr should start with "$2"
       End
+    End
+  End
+
+  Describe 'UTF-8 inside double-quoted scalars (#22)'
+    Skip if 'YAM(B) examples' without_b
+    # Code points from U+00A0 that YAML 1.1 and 1.2 both read as one ordinary
+    # character: no C1 controls, no U+2028/U+2029 (1.1 line breaks), no
+    # U+FEFF, U+FFFE, U+FFFF or surrogates. The scalar stays its source bytes.
+    # b holds U+00A0, U+D7FF, U+E000 and U+FFFD: the edges of the accepted
+    # ranges. The item holds an emoji and U+10FFFF, the last code point.
+    It 'reads UTF-8 in mapping values and sequence items as the exact source bytes'
+      Data printf '%b' 'a: "caf\0303\0251"\n' 'b: "\0302\0240|\0355\0237\0277|\0356\0200\0200|\0357\0277\0275"\n' \
+        'c:\n' '  - "\0360\0237\0230\0200\0364\0217\0277\0277" # emoji, U+10FFFF\n'
+      When call run_core parse
+      The status should be success
+      The output should eq "$(printf '%b' '0|map||\n' '1|scalar|a|"caf\0303\0251"\n' \
+        '1|scalar|b|"\0302\0240|\0355\0237\0277|\0356\0200\0200|\0357\0277\0275"\n' '1|seq|c|\n' \
+        '2|scalar||"\0360\0237\0230\0200\0364\0217\0277\0277"')"
+      The stderr should be blank
+    End
+
+    Context 'refused characters and malformed UTF-8'
+      Parameters
+        '\0302\0200' 'U+0080, a C1 control'
+        '\0302\0205' 'U+0085 NEL, a YAML 1.1 line break'
+        '\0302\0237' 'U+009F, the last C1 control'
+        '\0342\0200\0250' 'U+2028, a YAML 1.1 line break'
+        '\0342\0200\0251' 'U+2029, a YAML 1.1 line break'
+        '\0357\0273\0277' 'U+FEFF, a byte order mark'
+        '\0357\0277\0276' 'U+FFFE, a noncharacter'
+        '\0357\0277\0277' 'U+FFFF, a noncharacter'
+        '\0355\0240\0200' 'U+D800, a surrogate'
+        '\0355\0277\0277' 'U+DFFF, a surrogate'
+        '\0300\0200' 'an overlong 2-byte NUL'
+        '\0301\0277' 'an overlong 2-byte DEL'
+        '\0340\0237\0277' 'an overlong 3-byte form'
+        '\0360\0217\0277\0277' 'an overlong 4-byte form'
+        '\0364\0220\0200\0200' 'a code point above U+10FFFF'
+        '\0365\0200\0200\0200' 'a lead byte beyond F4'
+        '\0377' 'the byte FF'
+        '\0200' 'a lone continuation byte'
+        '\0303' 'a truncated 2-byte sequence'
+        '\0342\0202' 'a truncated 3-byte sequence'
+        '\0360\0237\0230' 'a truncated 4-byte sequence'
+        '\0303\0251\0251' 'a stray continuation after a character'
+      End
+      It "rejects $2 on its line"
+        Data printf '%b' 'a: "ok"\n' "b: \"x$1y\"\n"
+        When call run_core parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_CHARACTER line 2:'
+      End
+    End
+
+    It 'rejects a byte order mark at the start of the document'
+      Data printf '%b' '\0357\0273\0277a: "x"\n'
+      When call run_core parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_CHARACTER line 1:'
+    End
+
+    Context 'UTF-8 outside double-quoted scalars'
+      # Keys, plain scalars, comments and indentation stay printable ASCII.
+      Parameters
+        'k: x' 'caf\0303\0251: "x"' 'a plain key'
+        'k: x' '"caf\0303\0251": "x"' 'a quoted key'
+        'k: x' 'a: caf\0303\0251' 'a plain scalar'
+        '- x' '- caf\0303\0251' 'a plain sequence item'
+        'k: x' '# caf\0303\0251' 'a comment line'
+        'k: x' 'a: "x" # caf\0303\0251' 'a comment after a quoted scalar'
+        'k: x' 'a: x # caf\0303\0251' 'a comment after a plain scalar'
+        '- x' '- "x" # caf\0303\0251' 'a comment after a quoted item'
+        'k: x' 'a: {} # caf\0303\0251' 'a comment after an empty collection'
+      End
+      It "rejects $3 on its line"
+        Data printf '%b' "$1\\n" "$2\\n"
+        When call run_core parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_CHARACTER line 2:'
+      End
+    End
+
+    It 'rejects UTF-8 in the comment of a key that opens a child collection'
+      Data printf '%b' 'a: # caf\0303\0251\n' '  b: x\n'
+      When call run_core parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_CHARACTER line 1:'
     End
   End
 
@@ -418,6 +514,32 @@ Describe 'Core parser and raw resolver (#24)'
       The stderr should be blank
     End
 
+    It 'writes UTF-8 only inside double-quoted scalars (#22)'
+      Data printf '%b' '0|seq||\n' '1|scalar||"caf\0303\0251"\n'
+      When call run_generate
+      The status should be success
+      The output should eq "$(printf '%b' '- "caf\0303\0251"')"
+      The stderr should be blank
+    End
+
+    Context 'UTF-8 records it cannot write'
+      # Records follow the document byte rule; the scalar and key checks then
+      # keep UTF-8 inside double quotes.
+      Parameters
+        '1|scalar|a|caf\0303\0251' 'E_SCALAR line 2:'
+        '1|scalar|caf\0303\0251|"x"' 'E_KEY line 2:'
+        '1|scalar|a|"\0302\0205"' 'E_CHARACTER line 2:'
+        '1|scalar|a|"\0303"' 'E_CHARACTER line 2:'
+      End
+      It "rejects the record <$1>"
+        Data printf '%b' '0|map||\n' "$1\\n"
+        When call run_generate
+        The status should eq 1
+        The output should be blank
+        The stderr should start with "$2"
+      End
+    End
+
     Context 'unwritable keys'
       # A quoted key has no escapes, so " and \ have no spelling at all.
       Parameters
@@ -471,6 +593,14 @@ Describe 'Core parser and raw resolver (#24)'
         The output should be blank
         The stderr should start with "$2"
       End
+    End
+
+    It 'keeps printable ASCII only: no UTF-8 even inside double quotes (#22)'
+      Data printf '%b' 'a: "caf\0303\0251"\n'
+      When call run_core parse --profile M
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_CHARACTER line 1:'
     End
 
     It 'generates key: "value" lines'

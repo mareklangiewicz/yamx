@@ -106,7 +106,15 @@ yamx__main() (
   tab=$(printf '\t')
   allowtab=0
   [ "$operation" = generate ] && [ "$sep" = "$tab" ] && allowtab=1
-  if awk -v allowtab="$allowtab" '
+  utf8=0
+  [ "$profile" = B ] && utf8=1
+  # The one character rule (#22): printable ASCII and LF, TAB only for
+  # TAB-separated records, and in B well-formed UTF-8 (Unicode table 3-7) for
+  # the code points from U+00A0 that YAML 1.1 and 1.2 both read as one
+  # ordinary character: no C1 controls, U+2028, U+2029, U+FEFF, U+FFFE or
+  # U+FFFF. The bounds on the first continuation byte exclude overlong forms,
+  # surrogates and code points above U+10FFFF.
+  if awk -v allowtab="$allowtab" -v utf8="$utf8" '
     function reject(code, message) {
       print code " line " line ": " message
       failed = 1
@@ -117,13 +125,38 @@ yamx__main() (
       for (i = 1; i <= NF; i++) {
         last = $i + 0
         count++
-        if (last == 10) line++
-        else if (!(last >= 32 && last <= 126) && !(last == 9 && allowtab)) reject("E_CHARACTER", "unsupported byte")
+        if (need) {
+          if (last < low || last > high) reject("E_CHARACTER", "malformed UTF-8")
+          code = code * 64 + last - 128
+          low = 128
+          high = 191
+          if (!--need && (code < 160 || code == 8232 || code == 8233 || code == 65279 || code == 65534 || code == 65535))
+            reject("E_CHARACTER", "unsupported character")
+        } else if (last == 10) line++
+        else if ((last >= 32 && last <= 126) || (last == 9 && allowtab)) ;
+        else if (!utf8 || last < 194 || last > 244) reject("E_CHARACTER", "unsupported byte")
+        else {
+          low = 128
+          high = 191
+          if (last < 224) { need = 1; code = last - 192 }
+          else if (last < 240) {
+            need = 2
+            code = last - 224
+            if (last == 224) low = 160
+            if (last == 237) high = 159
+          } else {
+            need = 3
+            code = last - 240
+            if (last == 240) low = 144
+            if (last == 244) high = 143
+          }
+        }
       }
     }
     END {
       if (!failed) {
         if (!count) reject("E_EMPTY", "expected a collection")
+        if (need) reject("E_CHARACTER", "truncated UTF-8")
         if (last != 10) reject("E_NEWLINE", "expected a final LF")
       }
     }
@@ -237,6 +270,11 @@ function _validkey(key) {
   return key ~ "^[A-Za-z_$/][A-Za-z0-9_$./-]*$" && !(tolower(key) in _excluded)
 }
 # @balanced-begin
+# UTF-8 is only for double-quoted scalars; keys, plain scalars and comments
+# stay printable ASCII (#22).
+function _ascii(text) {
+  if (text ~ /[^ -~]/) _reject("E_CHARACTER", "UTF-8 only inside a double-quoted scalar")
+}
 # The text a double-quoted key can hold: no escapes, so no " or \ (#22).
 function _quotedkeytext(key) {
   return key ~ /^[ -~]+$/ && !index(key, "\"") && !index(key, "\\")
@@ -265,10 +303,23 @@ function _isplain(text,    first, last) {
   if (first == "-" && (length(text) == 1 || substr(text, 2, 1) == " ")) return 0
   return !index(text, ": ") && !index(text, " #") && last != ":" && last != " "
 }
+# Whether text is printable ASCII and accepted UTF-8 characters, the byte
+# rule of the input check. A resolver may write bytes that never passed it.
+# Removing every well-formed sequence must leave printable ASCII; a match of
+# a refused character can then only start at a character boundary.
+function _utf8text(text,    rest) {
+  rest = text
+  gsub(_utf8, "", rest)
+  if (rest ~ /[^ -~]/) return 0
+  return text !~ _c1 && !index(text, "\342\200\250") && !index(text, "\342\200\251") \
+    && !index(text, "\357\273\277") && !index(text, "\357\277\276") && !index(text, "\357\277\277")
+}
 # The one scalar check: generate applies it to every written scalar, and
 # resolvers use it to choose between plain and double-quoted.
 function yamx_is_scalar(text) {
-  if (text == "" || text ~ /[^ -~]/) return 0
+  if (text == "") return 0
+  # UTF-8 only inside a B double-quoted scalar (#22).
+  if (text ~ /[^ -~]/ && (_profile == "M" || substr(text, 1, 1) != "\"" || !_utf8text(text))) return 0
   if (_profile == "M") return text ~ /^"[^"\\]*"$/
   if (substr(text, 1, 1) == "\"") return _quotedend(text) == length(text) + 1
   return _isplain(text)
@@ -379,6 +430,11 @@ function _record(depth, kind, key, value,    container, scalar, written) {
   _savedscalar = scalar
 }
 BEGIN {
+  # Well-formed multi-byte UTF-8 (Unicode table 3-7), and the C1 controls.
+  _utf8 = "[\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|" \
+    "\355[\200-\237][\200-\277]|\360[\220-\277][\200-\277][\200-\277]|" \
+    "[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277]"
+  _c1 = "\302[\200-\237]"
   split("null true false yes no on off y n", _words, " ")
   for (_i in _words) _excluded[_words[_i]] = 1
   _sep = ENVIRON["YAMX_SEP"]
@@ -418,7 +474,12 @@ _profile == "M" {
 {
   _text = _rtrim($0)
   _body = _ltrim(_text)
-  if (_body == "" || substr(_body, 1, 1) == "#") next
+  # Only a line with UTF-8 needs the checks of where it may appear (#22).
+  _wide = _body ~ /[^ -~]/
+  if (_body == "" || substr(_body, 1, 1) == "#") {
+    if (_wide) _ascii(_body)
+    next
+  }
   _indent = length(_text) - length(_body)
   if (_indent % 2) _reject("E_SYNTAX", "expected two-space indentation")
   _depth = _indent / 2 + 1
@@ -454,17 +515,24 @@ _profile == "M" {
       _close = index(substr(_body, 2), "\"")
       _key = substr(_body, 2, _close - 1)
       _colon = _close + 2
+      if (_wide && _close) _ascii(_key)
       if (!_close || substr(_body, _colon, 1) != ":" || !_quotedkeytext(_key))
         _reject("E_KEY", "unsupported quoted key")
     } else {
       _colon = index(_body, ":")
       if (!_colon) _reject("E_SYNTAX", "expected key: value")
       _key = substr(_body, 1, _colon - 1)
+      if (_wide) _ascii(_key)
     }
     _value = substr(_body, _colon + 1)
     if (_value != "" && substr(_value, 1, 1) != " ") _reject("E_SYNTAX", "expected a space after the colon")
     if (!_quoted && !_validkey(_key)) _reject("E_KEY", "unsupported key")
     _value = _ltrim(_value)
+  }
+  if (_wide) {
+    # Everything after a closing quote, or the whole value, stays ASCII.
+    _end = substr(_value, 1, 1) == "\"" ? _quotedend(_value) : 1
+    if (_end) _ascii(substr(_value, _end))
   }
   if (_value == "" || substr(_value, 1, 1) == "#") {
     _pending = 1

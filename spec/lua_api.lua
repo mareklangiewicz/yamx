@@ -104,6 +104,27 @@ for _, s in ipairs({ '', ' x', 'x ', 'a: b', 'a:', 'a #b', '-', '- x', "'x'", '"
   assert(not yamx.is_scalar(s), tostring(s))
 end
 assert(yamx.is_scalar('"x"', 'M') and not yamx.is_scalar('x', 'M') and not yamx.is_scalar('"a\\b"', 'M'))
+-- UTF-8 only inside a B double-quoted scalar, and only accepted characters (#22).
+for _, s in ipairs({ '"caf\195\169"', '"\240\159\152\128"', '"\194\160"', '"\237\159\191\238\128\128\239\191\189"',
+  '"\244\143\191\191"' }) do
+  assert(yamx.is_scalar(s), s)
+end
+for _, s in ipairs({ 'caf\195\169', '"\194\133"', '"\194\159"', '"\226\128\168"', '"\226\128\169"', '"\239\187\191"',
+  '"\239\191\190"', '"\239\191\191"', '"\237\160\128"', '"\192\128"', '"\224\159\191"', '"\240\143\191\191"',
+  '"\244\144\128\128"', '"\245\128\128\128"', '"\195"', '"\128"', '"\195\169\169"', '"a\nb"' }) do
+  assert(not yamx.is_scalar(s), s)
+end
+assert(not yamx.is_scalar('"caf\195\169"', 'M'))
+-- unsupported_byte is the one character rule, for documents and records.
+assert(yamx.unsupported_byte('a: "caf\195\169 \240\159\152\128"\n', false) == nil)
+assert(yamx.unsupported_byte('a: "caf\195\169"\n', false, 'M') == 8)
+assert(yamx.unsupported_byte('a\tb', false) == 2 and yamx.unsupported_byte('a\tb', true) == nil)
+assert(yamx.unsupported_byte('ab\195\169\195', false) == 5)
+assert(not pcall(yamx.unsupported_byte, 'a', false, 'X'))
+assert(yamx.generate(map({ { 'a', '"caf\195\169"' } }), raw.to_scalar) == 'a: "caf\195\169"\n')
+fails('E_SCALAR', 2, 'a', yamx.generate, map({ { 'a', 'caf\195\169' } }), raw.to_scalar)
+fails('E_KEY', 2, nil, yamx.generate, map({ { 'caf\195\169', '"x"' } }), raw.to_scalar)
+
 -- is_plain_key is the plain rule; is_key is what generate can write (#22).
 for _, k in ipairs({ '$schema', '/path', 'a.b', 'A-b_c', '_', 'Yesno' }) do assert(yamx.is_plain_key(k), k) end
 for _, k in ipairs({ '', 'NO', 'Yes', 'oN', 'Y', 'n', 'NULL', '1a', '.a', '-a', 'a b', 1 }) do

@@ -4,7 +4,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as yamlParse } from 'yaml';
-import { parse, validate, generate, raw, reject, isScalar, isKey, isPlainKey, YamxError } from '../src/yamx.mjs';
+import { parse, validate, generate, raw, reject, isScalar, isKey, isPlainKey, unsupportedCharacter, YamxError }
+  from '../src/yamx.mjs';
 import * as typed from '../src/yamx-typed.mjs';
 import { toJSON } from '../src/yamx-json.mjs';
 import { spawnSync } from 'node:child_process';
@@ -126,6 +127,37 @@ test('isKey is what generate can write: in B any printable ASCII text without " 
   assert.throws(() => isKey('a', 'X'), TypeError);
 });
 
+test('isScalar admits accepted UTF-8 only inside a B double-quoted scalar (#22)', () => {
+  for (const text of ['"caf\u00e9"', '"\u{1f600}"', '"\u00a0"', '"\ud7ff\ue000\ufffd"', '"\u{10ffff}"'])
+    assert.equal(isScalar(text), true, text);
+  for (const text of ['caf\u00e9', '"\u0085"', '"\u009f"', '"\u2028"', '"\u2029"', '"\ufeff"', '"\ufffe"', '"\uffff"',
+    '"\ud800"', '"\udc00"', '"\udc00\ud800"', '"a\nb"', '"a\tb"'])
+    assert.equal(isScalar(text), false, JSON.stringify(text));
+  assert.equal(isScalar('"caf\u00e9"', 'M'), false);
+});
+
+test('unsupportedCharacter is the one character rule, for documents and records', () => {
+  assert.equal(unsupportedCharacter('a: "caf\u00e9 \u{1f600}"\n', false), -1);
+  assert.equal(unsupportedCharacter('a: "caf\u00e9"\n', false, 'M'), 7);
+  assert.equal(unsupportedCharacter('a\tb', false), 1);
+  assert.equal(unsupportedCharacter('a\tb', true), -1);
+  assert.equal(unsupportedCharacter('ab\ud800', false), 2);
+  assert.equal(unsupportedCharacter('ab\udc00\ud800', false), 2);
+  assert.throws(() => unsupportedCharacter('a', false, 'X'), TypeError);
+});
+
+test('parse rejects a lone surrogate, which only a JS string can hold, on its line', () => {
+  fails(() => parse('a: "x"\nb: "\ud800"\n'), 'E_CHARACTER', 2);
+  fails(() => parse('a: "x"\nb: "\udfff\ud800"\n'), 'E_CHARACTER', 2);
+  assert.deepEqual(parse('a: "\ud83d\ude00"\n'), new Map([['a', '"\u{1f600}"']]));
+});
+
+test('generate writes UTF-8 scalars raw and refuses UTF-8 keys', () => {
+  assert.equal(generate(new Map([['a', '"caf\u00e9"']]), raw.toScalar), 'a: "caf\u00e9"\n');
+  fails(() => generate(new Map([['a', 'caf\u00e9']]), raw.toScalar), 'E_SCALAR', 2, 'a');
+  fails(() => generate(new Map([['caf\u00e9', '"x"']]), raw.toScalar), 'E_KEY', 2, 'caf\u00e9');
+});
+
 test('YAM(M) shares the untyped view and generates key: "value" lines', () => {
   const value = parse('name: "yamx"\n$id: ""\n', undefined, 'M');
   assert.deepEqual(value, new Map([['name', '"yamx"'], ['$id', '""']]));
@@ -153,6 +185,7 @@ test('scalar boundaries agree with an independent YAML 1.2 reader', () => {
     'q: "a \\" # b" # c\nback: "C:\\\\x"\nempty: ""\nhash: "#"\n',
     'odd: a"b\'c\\d\npipe: a|b|c\nsigns: -5 +1 ~\n$schema: x\n',
     '-\n  - x\n  -\n    a/b.c: y\n- {}\n- []\n',
+    '"123": x\n"a: b # c": "caf\u00e9 \u{1f600}"\n" ": "\u00a0\ud7ff\ue000\ufffd\u{10ffff}" # end\n',
   ];
   for (const text of documents) assert.deepEqual(decoded(parse(text)), oracle(text), text);
 });
@@ -170,14 +203,16 @@ test('seeded trees round-trip through generate and parse, and the oracle reads t
   const scalar = () => {
     if (next() < 0.3) {
       let body = '';
-      for (let i = Math.floor(next() * 6); i > 0; i--) body += pick(['a', ' ', '#', ':', '\\\\', '\\"', "'"]);
+      for (let i = Math.floor(next() * 6); i > 0; i--)
+        body += pick(['a', ' ', '#', ':', '\\\\', '\\"', "'", '\u00e9', '\u65e5', '\u{1f600}', '\u00a0', '\ufffd', '\u{10ffff}']);
       return `"${body}"`;
     }
     let text = pick([...plainStart]);
     for (let i = Math.floor(next() * 8); i > 0; i--) text += pick([...plainRest]);
     return isScalar(text) ? text : 'fallback';
   };
-  const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z']);
+  // Plain keys, and keys only double quotes can hold (#22).
+  const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z', '123', 'Yes', 'a b', 'a: b', ' x ', '-', '#c', "'"]);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? scalar() : new Map();
     if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
@@ -253,7 +288,8 @@ test('seeded typed trees round-trip, and YAML 1.1 and 1.2 readers read the same 
       text += pick(['a', 'Z', '_', '/', '0', '9', ' ', '#', ':', '-', '.', '"', '\\', '$', '~', 'yes', 'No', 'null', 'TRUE', '1e3', '|', ',', '[', '{', "'", '!', '&', '*']);
     return text;
   };
-  const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z']);
+  // Plain keys, and keys only double quotes can hold (#22).
+  const key = () => pick(['a', 'b', '$ref', 'x.y', '/p', 'K_1', 'z-z', '123', 'Yes', 'a b', 'a: b', ' x ', '-', '#c', "'"]);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
     if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
@@ -317,15 +353,17 @@ test('toJSON exports raw values as strings with their quotes', () => {
 });
 
 // Independent check: JSON.stringify of the same seeded values as plain
-// objects. YAMX keys never look like array indexes, so object key order is
-// insertion order, and __proto__ is an own property through fromEntries.
+// objects. Plain keys never look like array indexes, and the seeded quoted
+// keys avoid them too (a quoted "123" is one, which JS objects order first),
+// so object key order is insertion order; __proto__ is an own property
+// through fromEntries.
 const plain = value => value instanceof Map ? Object.fromEntries([...value].map(([k, v]) => [k, plain(v)]))
   : Array.isArray(value) ? value.map(plain) : value;
 test('seeded typed trees export exactly as JSON.stringify writes them', () => {
   const next = random(26);
   const pick = list => list[Math.floor(next() * list.length)];
   const leaf = () => pick([null, true, false, 0, -0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x y', '{}']);
-  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1']);
+  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1', '0x808', '12to11', 'Yes', 'a b', 'a: b # c']);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
     if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));
@@ -357,7 +395,7 @@ test('seeded typed records and documents export from shell and Lua exactly as JS
   const next = random(126);
   const pick = list => list[Math.floor(next() * list.length)];
   const leaf = () => pick([null, true, false, 0, 7, -(2 ** 53 - 1), 2 ** 53 - 1, '', 'a"b', 'c\\d', 'x|y', '{}']);
-  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1']);
+  const key = () => pick(['a', '__proto__', 'constructor', '$ref', 'x.y', '/p', 'K_1', '0x808', '12to11', 'Yes', 'a b', 'a: b # c']);
   const tree = depth => {
     if (depth > 3 || next() < 0.3) return depth ? leaf() : new Map();
     if (next() < 0.5) return Array.from({ length: Math.floor(next() * 4) }, () => tree(depth + 1));

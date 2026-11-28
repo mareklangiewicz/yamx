@@ -119,7 +119,8 @@ end
 -- core's generate then numbers nodes in preorder, which equals record lines.
 local function read_records(text)
   if text == '' then fail('E_EMPTY', 1, 'expected a collection') end
-  local bad = text:find(sep == '\t' and '[^\32-\126\n\t]' or '[^\32-\126\n]')
+  -- Records follow the document byte rule (#22).
+  local bad = yamx.unsupported_byte(text, sep == '\t', profile)
   if bad then
     local _, count = text:sub(1, bad - 1):gsub('\n', '')
     fail('E_CHARACTER', count + 1, 'unsupported byte')

@@ -67,13 +67,13 @@ const specialize = {
   },
   'yamx.mjs': (s, p) => {
     s = replace(s, 'for YAM(M) and YAM(B)', `for YAM(${p})`);
-    s = replaceCount(s, /, profile = 'B'\) \{\n {2}checkProfile\(profile\);\n/g, `) {\n  const profile = '${p}';\n`, 4);
+    s = replaceCount(s, /, profile = 'B'\) \{\n {2}checkProfile\(profile\);\n/g, `) {\n  const profile = '${p}';\n`, 5);
     return replace(s, "export function validate(text, fromScalar, profile = 'B') { parse(text, fromScalar, profile); }",
       'export function validate(text, fromScalar) { parse(text, fromScalar); }');
   },
   'yamx.lua': (s, p) => {
     s = replace(s, 'for YAM(M) and YAM(B)', `for YAM(${p})`);
-    s = replaceCount(s, /, profile\)\n {2}profile = check_profile\(profile\)\n/g, `)\n  local profile = '${p}'\n`, 4);
+    s = replaceCount(s, /, profile\)\n {2}profile = check_profile\(profile\)\n/g, `)\n  local profile = '${p}'\n`, 5);
     return replace(s, 'function M.validate(text, from_scalar, profile) M.parse(text, from_scalar, profile) end',
       'function M.validate(text, from_scalar) M.parse(text, from_scalar) end');
   },

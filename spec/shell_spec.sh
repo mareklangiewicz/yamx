@@ -158,6 +158,45 @@ EOF
       The stderr should start with 'E_SCALAR line 3:'
     End
 
+    Context 'UTF-8 a resolver writes (#22)'
+      # to_scalar can write bytes that never passed the input check, so the
+      # scalar check applies the character rule itself.
+      utf8_resolver() {
+        cat > "$SHELLSPEC_TMPBASE/utf8.awk" <<'EOF'
+function from_scalar(s) { return s }
+function to_scalar(kind, value) {
+  if (kind == "cafe") return "\"caf\303\251\""
+  if (kind == "nel") return "\"\302\205\""
+  if (kind == "bom") return "\"\357\273\277\""
+  if (kind == "cut") return "\"\303\""
+  if (kind == "surrogate") return "\"\355\240\200\""
+  if (kind == "plain") return "caf\303\251"
+  return value
+}
+EOF
+      }
+      BeforeEach utf8_resolver
+      Parameters
+        cafe 0 ''
+        nel 1 'E_SCALAR line 2:'
+        bom 1 'E_SCALAR line 2:'
+        cut 1 'E_SCALAR line 2:'
+        surrogate 1 'E_SCALAR line 2:'
+        plain 1 'E_SCALAR line 2:'
+      End
+      It "checks the $1 scalar"
+        Data printf '%s\n' '0|seq||' "1|$1||x"
+        When call with_input generate --resolver "$SHELLSPEC_TMPBASE/utf8.awk"
+        The status should eq "$2"
+        if [ "$2" = 0 ]; then
+          The output should eq "$(printf '%b' '- "caf\0303\0251"')"
+        else
+          The output should be blank
+          The stderr should start with "$3"
+        fi
+      End
+    End
+
     It 'loads a relative resolver path from the caller directory'
       relative() (
         library=$(cd "${YAMX_DIR:-src}" && pwd)/yamx.sh

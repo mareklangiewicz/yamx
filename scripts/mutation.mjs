@@ -31,7 +31,7 @@ const shellspec = process.env.SHELLSPEC ? resolve(process.env.SHELLSPEC)
 const mutations = [
   ['shell duplicate keys', 'src/yamx.sh', '$1 == parent && $2 == previous {', '$1 == parent && 0 {', ['core_spec.sh'], ['M', 'B']],
   ['shell map scopes', 'src/yamx.sh', 'print _ids[depth - 1] "\\t" key', 'print 0 "\\t" key', ['cli_spec.sh'], ['B']],
-  ['shell NUL acceptance', 'src/yamx.sh', '!(last >= 32 && last <= 126)', '!(last == 0 || (last >= 32 && last <= 126))', ['core_spec.sh'], ['B']],
+  ['shell NUL acceptance', 'src/yamx.sh', 'else if ((last >= 32 && last <= 126) ||', 'else if ((last == 0 || (last >= 32 && last <= 126)) ||', ['core_spec.sh'], ['B']],
   ['shell partial output', 'src/yamx.sh', 'od -A n -t u1', 'printf "leak\\n"; od -A n -t u1', ['core_spec.sh'], ['M', 'B']],
   ['shell wrong error line', 'src/yamx.sh', 'BEGIN { line = 1 }', 'BEGIN { line = 2 }', ['core_spec.sh'], ['B']],
   ['shell depth limit', 'src/yamx.sh', 'if (_depth > 32)', 'if (0)', ['core_spec.sh'], ['B']],
@@ -45,7 +45,7 @@ const mutations = [
   ['shell CLI typed resolver', 'src/yamx-cli.sh', 'typed) resolver=$directory/yamx-typed.awk', 'typed) resolver=raw', ['typed_spec.sh'], ['M', 'B']],
 
   ['JS duplicate keys', 'src/yamx.mjs', "if (frame.node.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'", ['core_spec.sh'], ['B']],
-  ['JS NUL acceptance', 'src/yamx.mjs', 'else if (code < 32 || code > 126)', 'else if ((code < 32 && code !== 0) || code > 126)', ['core_spec.sh'], ['B']],
+  ['JS NUL acceptance', 'src/yamx.mjs', 'if (code === 10 || (code >= 32 && code <= 126)', 'if (code === 10 || code === 0 || (code >= 32 && code <= 126)', ['core_spec.sh'], ['B']],
   // The CLIs print the message, so only the API sees the line property.
   ['JS wrong error line', 'src/yamx.mjs', 'this.line = line;', 'this.line = line + 1;', ['api'], []],
   ['JS sparse arrays', 'src/yamx.mjs', 'if (!Object.hasOwn(node, i))', 'if (false)', ['api'], []],
@@ -57,12 +57,12 @@ const mutations = [
   ['JS CLI partial output', 'src/yamx-cli.mjs', "let output = '';", "process.stdout.write('leak\\n'); let output = '';", ['core_spec.sh'], ['M', 'B']],
 
   ['Lua duplicate keys', 'src/yamx.lua', "if frame.keys[key] then fail('E_DUPLICATE'", "if false then fail('E_DUPLICATE'", ['core_spec.sh'], ['B']],
-  ['Lua byte gate', 'src/yamx.lua', "local bad = text:find('[^\\32-\\126\\n]')", "local bad = text:find('[^\\9-\\126\\n]')", ['core_spec.sh'], ['B']],
+  ['Lua byte gate', 'src/yamx.lua', "or '[^\\10\\32-\\126]'", "or '[^\\9-\\126]'", ['core_spec.sh'], ['B']],
   ['Lua sparse lists', 'src/yamx.lua', 'if largest ~= count then', 'if false then', ['lua-api'], []],
   ['Lua typed null', 'src/yamx-typed.lua', 'local words = { null = M.null,', 'local words = { null = false,', ['typed_spec.sh'], ['B']],
   ['Lua typed safe range', 'src/yamx-typed.lua', 'return #digits < 16 or', 'return #digits < 17 or', ['typed_spec.sh'], ['B']],
   ['Lua JSON separators', 'src/yamx-json.lua', "i < #value and ',\\n' or '\\n'", "'\\n'", ['json_spec.sh'], ['B']],
-  ['Lua CLI TAB records', 'src/yamx-cli.lua', "sep == '\\t' and '[^\\32-\\126\\n\\t]' or '[^\\32-\\126\\n]'", "'[^\\32-\\126\\n\\t]'", ['cli_spec.sh'], ['B']],
+  ['Lua CLI TAB records', 'src/yamx-cli.lua', "yamx.unsupported_byte(text, sep == '\\t', profile)", "yamx.unsupported_byte(text, true, profile)", ['cli_spec.sh'], ['B']],
 ].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));
 
 const implementation = file => file.endsWith('.mjs') ? 'js' : file.endsWith('.lua') ? 'lua' : 'shell';

@@ -107,29 +107,80 @@ local function is_plain(text)
     and text:sub(-1) ~= ':' and text:sub(-1) ~= ' '
 end
 
+-- @balanced-begin
+-- The length of the UTF-8 character at byte `at` when it is well formed
+-- (Unicode table 3-7) and accepted, otherwise nil. Accepted are the code
+-- points from U+00A0 that YAML 1.1 and 1.2 both read as one ordinary
+-- character: no C1 controls, U+2028, U+2029, U+FEFF, U+FFFE or U+FFFF.
+-- Overlong forms, surrogates and code points above U+10FFFF are ill formed.
+local function utf8_length(text, at)
+  local b1, b2, b3, b4 = text:byte(at, at + 3)
+  local function tail(b, low, high) return b ~= nil and b >= (low or 128) and b <= (high or 191) end
+  if b1 >= 194 and b1 <= 223 then
+    if tail(b2, b1 == 194 and 160 or 128) then return 2 end
+  elseif b1 >= 224 and b1 <= 239 then
+    if not (tail(b2, b1 == 224 and 160 or 128, b1 == 237 and 159 or 191) and tail(b3)) then return nil end
+    local code = (b1 - 224) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+    if code ~= 8232 and code ~= 8233 and code ~= 65279 and code < 65534 then return 3 end
+  elseif b1 >= 240 and b1 <= 244 then
+    if tail(b2, b1 == 240 and 144 or 128, b1 == 244 and 143 or 191) and tail(b3) and tail(b4) then return 4 end
+  end
+  return nil
+end
+-- @balanced-end
+-- The one character rule (#22): printable ASCII and LF, TAB only when asked
+-- (for TAB-separated records), and in B the accepted UTF-8 characters,
+-- which the parser then admits only inside double-quoted scalars. Returns
+-- the byte index of the first unsupported byte, or nil.
+function M.unsupported_byte(text, tab, profile)
+  profile = check_profile(profile)
+  local class = tab and '[^\9\10\32-\126]' or '[^\10\32-\126]'
+  local at = text:find(class)
+-- @balanced-begin
+  while at and profile == 'B' do
+    local size = utf8_length(text, at)
+    if not size then break end
+    at = text:find(class, at + size)
+  end
+-- @balanced-end
+  return at
+end
+local function line_at(text, index)
+  local _, count = text:sub(1, index - 1):gsub('\n', '')
+  return count + 1
+end
+
 -- The one scalar check (#16, #19): generate applies it to every written
 -- scalar, and resolvers use it to choose between plain and double-quoted.
 function M.is_scalar(text, profile)
   profile = check_profile(profile)
-  if type(text) ~= 'string' or text == '' or text:find('[^\32-\126]') then return false end
+  if type(text) ~= 'string' or text == '' or text:find('\n', 1, true) then return false end
+  -- UTF-8 only inside a B double-quoted scalar (#22).
+  if profile == 'M' or text:sub(1, 1) ~= '"' then
+    if text:find('[^\32-\126]') then return false end
+  elseif M.unsupported_byte(text, false, profile) then return false end
   if profile == 'M' then return text:find('^"[^"\\]*"$') ~= nil end
   if text:sub(1, 1) == '"' then return quoted_end(text) == #text + 1 end
   return is_plain(text)
 end
 
-local function check_text(text)
+local function check_text(text, profile)
   if type(text) ~= 'string' then error('expected a string', 3) end
   if #text == 0 then fail('E_EMPTY', 1, 'expected a collection') end
-  local bad = text:find('[^\32-\126\n]')
-  if bad then
-    local _, count = text:sub(1, bad - 1):gsub('\n', '')
-    fail('E_CHARACTER', count + 1, 'unsupported byte')
-  end
+  local bad = M.unsupported_byte(text, false, profile)
+  if bad then fail('E_CHARACTER', line_at(text, bad), 'unsupported byte') end
   if text:sub(-1) ~= '\n' then
     local _, count = text:gsub('\n', '')
     fail('E_NEWLINE', count + 1, 'expected a final LF')
   end
 end
+-- @balanced-begin
+-- UTF-8 is only for double-quoted scalars; keys, plain scalars and comments
+-- stay printable ASCII (#22).
+local function check_ascii(text, line)
+  if text:find('[^\32-\126]') then fail('E_CHARACTER', line, 'UTF-8 only inside a double-quoted scalar') end
+end
+-- @balanced-end
 
 -- Trim by scanning bytes once: anchored patterns like '^(.-) *$' rescan long
 -- runs of interior spaces.
@@ -224,6 +275,9 @@ local function parse_balanced(text, from_scalar)
     line = line + 1
     local trimmed = rtrim(raw)
     local body = ltrim(trimmed)
+    -- Only a line with UTF-8 needs the checks of where it may appear (#22).
+    local wide = body:find('[^\32-\126]') ~= nil
+    if wide and body:sub(1, 1) == '#' then check_ascii(body, line) end
     if body ~= '' and body:sub(1, 1) ~= '#' then
       local indent = #trimmed - #body
       if indent % 2 == 1 then fail('E_SYNTAX', line, 'expected two-space indentation') end
@@ -266,6 +320,7 @@ local function parse_balanced(text, from_scalar)
             local close = body:find('"', 2, true)
             colon = close and close + 1
             key = close and body:sub(2, close - 1)
+            if wide and close then check_ascii(key, line) end
             if not close or body:sub(colon, colon) ~= ':' or not is_quoted_key_text(key) then
               fail('E_KEY', line, 'unsupported quoted key')
             end
@@ -273,6 +328,7 @@ local function parse_balanced(text, from_scalar)
             colon = body:find(':', 1, true)
             if not colon then fail('E_SYNTAX', line, 'expected key: value') end
             key = body:sub(1, colon - 1)
+            if wide then check_ascii(key, line) end
           end
           value = body:sub(colon + 1)
           if value ~= '' and value:sub(1, 1) ~= ' ' then fail('E_SYNTAX', line, 'expected a space after the colon') end
@@ -280,6 +336,12 @@ local function parse_balanced(text, from_scalar)
           if frame.keys[key] then fail('E_DUPLICATE', line, 'duplicate mapping key') end
           frame.keys[key] = true
           value = ltrim(value)
+        end
+        if wide then
+          -- Everything after a closing quote, or the whole value, stays ASCII.
+          local finish = 1
+          if value:sub(1, 1) == '"' then finish = quoted_end(value) end
+          if finish then check_ascii(value:sub(finish), line) end
         end
         local slot = #node + 1
         if value == '' or value:sub(1, 1) == '#' then
@@ -313,7 +375,7 @@ end
 function M.parse(text, from_scalar, profile)
   profile = check_profile(profile)
   if from_scalar ~= nil and type(from_scalar) ~= 'function' then error('from_scalar must be a function', 2) end
-  check_text(text)
+  check_text(text, profile)
 -- @minimal-begin
   if profile == 'M' then return parse_minimal(text, from_scalar) end
 -- @minimal-end
