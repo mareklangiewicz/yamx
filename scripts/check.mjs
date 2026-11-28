@@ -37,7 +37,8 @@ try {
   run('Copy guide drift', process.execPath, ['scripts/copy-guide.mjs', '--check']);
   run('Copy guide examples and links', process.execPath, ['--test', 'test/copy-guide.test.mjs']);
   run('Page examples, playground logic, layouts and build', process.execPath, ['--test', 'test/site.test.mjs']);
-  run('Static checks', 'sh', ['scripts/lint.sh']);
+  // Lint runs once, in the fast job and locally, with the pinned ShellCheck.
+  if (!env.YAMX_BUSYBOX) run('Static checks', 'sh', ['scripts/lint.sh']);
   run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
   run('Deep job budget', process.execPath, ['--test', 'test/deep-budget.test.mjs']);
   if (!quick) {

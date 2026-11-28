@@ -10,6 +10,13 @@ else
   printf 'Install shellcheck-capped (see docs/quality.md); refusing unbounded local lint.\n' >&2
   exit 2
 fi
+# One pinned version: releases differ in what they flag (0.11.0 dropped an
+# SC2015 that 0.10.0 reports). The fast CI job installs this release.
+pinned=0.11.0
+"$lint" --version | grep -qx "version: $pinned" || {
+  printf 'ShellCheck %s required; found: %s\n' "$pinned" "$("$lint" --version | sed -n 's/^version: //p')" >&2
+  exit 2
+}
 # ShellSpec is a DSL, not shell syntax; lint runnable scripts and hooks only.
 # GHC's virtual-address reservation makes ulimit -v unsuitable. Bound the data
 # segment instead, in addition to the local cgroup or container memory ceiling.

@@ -9,10 +9,12 @@ experiment.
 ## Fast loop
 
 Install Node 24+, dash, Bash, native zsh, Lua 5.1, LuaJIT, Lua 5.4,
-ShellSpec 0.28.1, and ShellCheck.
+mawk, ShellSpec 0.28.1, and ShellCheck 0.11.0.
 Local lint uses `shellcheck-capped` (Marek's systemd cgroup wrapper); on another
-Linux machine provide an equivalent memory-capped wrapper. The CI and Alpine
-runners may use plain ShellCheck inside their disposable environments.
+Linux machine provide an equivalent memory-capped wrapper. `scripts/lint.sh`
+requires exactly the pinned ShellCheck release, because releases differ in what
+they flag. Lint runs only locally and in the fast CI job, which installs that
+release with a checked SHA-256; the Alpine gate skips it.
 
 ```sh
 sh scripts/setup.sh          # npm ci, install local hooks, verify dependencies
