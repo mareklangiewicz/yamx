@@ -74,6 +74,9 @@ serializes values, one way; there is no JSON input and no text shortcut.
   with the same node numbers and paths: `E_VALUE`, `E_RANGE` and `E_STRING`,
   plus the structural `E_SYNTAX`, `E_KEY`, `E_DEPTH` and `E_DUPLICATE`. Raw
   values are strings, so they export as JSON strings with their quotes.
+  Scalars are checked against the typed range only, never against what the
+  profile can write, so raw M values export too; the structure still follows
+  the core's profile, so the standalone M add-ons take flat mappings.
 - The format is insertion order, two-space indentation, one final LF, `{}` and
   `[]` for empty collections, `-0` as `0`, and only `"` and `\` escaped.
   `__proto__` and `constructor` are ordinary keys.

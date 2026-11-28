@@ -101,14 +101,26 @@ Describe 'JSON export add-on (#26)'
     End
   End
 
-  It 'exports YAM(M) documents'
+  Describe 'YAM(M) documents'
     Skip if 'YAM(M) examples' without_m
-    Data
-      #|name: "yamx"
+
+    It 'exports typed values'
+      Data
+        #|name: "yamx"
+      End
+      When call json_doc --profile M --resolver typed
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "name": "yamx"' '}')"
     End
-    When call json_doc --profile M --resolver typed
-    The status should be success
-    The output should eq "$(printf '%s\n' '{' '  "name": "yamx"' '}')"
+
+    It 'exports raw values, which keep their quotes, though M cannot write them'
+      Data
+        #|name: "yamx"
+      End
+      When call json_doc --profile M --resolver raw
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "name": "\"yamx\""' '}')"
+    End
   End
 
   Describe 'the shell library over records'

@@ -51,9 +51,10 @@ are always quoted.
 `generate` writes `key: "value"` lines. Every written scalar must be a valid M
 value (`E_SCALAR`), the root must be a mapping of scalars (`E_SYNTAX`) with at
 least one entry (`E_EMPTY`). The typed resolver therefore quotes every string
-and cannot write integers, booleans or null in M: M holds only strings. The
-JSON add-ons check values the same way, so their standalone M files export
-only what M can hold.
+and cannot write integers, booleans or null in M: M holds only strings. JSON
+export checks scalars only against the typed range, so it exports every value
+an M parse gives, raw values with their quotes included; the standalone M
+add-ons keep M's flat structure.
 
 See [interfaces](interfaces.md) for the APIs, CLIs, records and diagnostics,
 which M shares with B.

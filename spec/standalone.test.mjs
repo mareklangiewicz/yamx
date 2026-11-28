@@ -32,9 +32,9 @@ test('the JS libraries have the one profile, ignoring any profile argument', { s
   assert.equal(core.parse.length + core.generate.length + core.isScalar.length, 2 + 2 + 1);
   assert.equal(toJSON(core.parse(both, typed.fromScalar)), '{\n  "name": "yamx"\n}\n');
   const value = new Map([['name', 'yamx']]);
-  // JSON export accepts what the core's profile can write: M holds strings only.
-  if (profile === 'M') assert.throws(() => toJSON(new Map([['a', 1]])), { code: 'E_SCALAR', line: 2 });
-  else assert.equal(toJSON(new Map([['a', 1]])), '{\n  "a": 1\n}\n');
+  // JSON export checks scalars against the typed range in either profile,
+  // including raw M values, which M itself cannot write.
+  assert.equal(toJSON(new Map([['a', 1], ['b', '"x"']])), '{\n  "a": 1,\n  "b": "\\"x\\""\n}\n');
   if (profile === 'M') {
     assert.throws(() => core.parse(onlyB, undefined, 'B'), { code: 'E_SYNTAX', line: 1 });
     assert.equal(core.isScalar('yamx', 'B'), false);
@@ -74,13 +74,11 @@ test('the shell library has the one profile and refuses the other', { skip }, ()
   assert.equal(refused.stdout, '');
   assert.match(refused.stderr, new RegExp(`unknown profile: ${other}`));
   assert.equal(run([], onlyB).status, profile === 'M' ? 1 : 0);
-  // The JSON add-on checks records with the core's profile, as toJSON does.
+  // The JSON add-on checks scalar records against the typed range in either profile.
   const json = input => spawnSync(shell, ['-c', '. ./yamx.sh && . ./yamx-json.sh && yamx_json -'],
     { cwd: at('shell-json'), input, encoding: 'utf8', timeout: 5000 });
   assert.equal(json('0|map||\n1|str|a|x\n').stdout, '{\n  "a": "x"\n}\n');
-  const integer = json('0|map||\n1|int|a|1\n');
-  if (profile === 'M') assert.match(integer.stderr, /^E_SCALAR line 2:/);
-  else assert.equal(integer.stdout, '{\n  "a": 1\n}\n');
+  assert.equal(json('0|map||\n1|int|a|1\n').stdout, '{\n  "a": 1\n}\n');
 });
 
 test('every CLI has the one profile as its default and refuses the other', { skip }, () => {

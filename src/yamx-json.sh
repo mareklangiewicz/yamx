@@ -65,9 +65,8 @@ yamx_json() (
 
 # The typed value range as a resolver for the core's generate checks: the
 # same rules as yamx-typed.awk's to_scalar, plus raw scalar records. The YAML
-# text is discarded, so a string's scalar is a placeholder; the others are
-# what typed writes. Like toJSON and to_json, export thus accepts what the
-# core's profile can write: YAM(M) holds only strings.
+# text is discarded, so every scalar is a placeholder that both profiles
+# accept, as in toJSON and to_json: only the structure follows the profile.
 yamx__json_check() {
   cat <<'EOF'
 function json__reject(code, message) {
@@ -79,9 +78,7 @@ function from_scalar(s) { return s }
 function to_scalar(kind, value,    digits) {
   if (kind == "str" || kind == "scalar") {
     if (value ~ /[^ -~]/) return json__reject("E_STRING", "strings are printable ASCII only")
-    return "\"x\""
-  }
-  if (kind == "int") {
+  } else if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return json__reject("E_VALUE", "expected a decimal integer")
     digits = substr(value, 1, 1) == "-" ? substr(value, 2) : value
     if (value == "-0" || length(digits) > 16 || (length(digits) == 16 && (digits "") > "9007199254740991"))
@@ -90,9 +87,8 @@ function to_scalar(kind, value,    digits) {
     if (value != "true" && value != "false") return json__reject("E_VALUE", "expected true or false")
   } else if (kind == "null") {
     if (value != "") return json__reject("E_VALUE", "a null record has an empty value")
-    return "null"
   } else return json__reject("E_VALUE", "exported records are str, int, bool, null or scalar")
-  return value
+  return "\"x\""
 }
 EOF
 }

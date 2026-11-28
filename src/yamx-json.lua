@@ -35,9 +35,15 @@ end
 
 -- The core's generate checks do the validation: structure, keys, depth,
 -- cycles and the typed range, with preorder node numbers and paths. Its YAML
--- text is discarded.
+-- text is discarded, so every scalar is a placeholder that both profiles
+-- accept: a raw M value such as '"x"' is exported although M cannot write it.
+local function check(value, profile)
+  local scalar, code, message = typed.to_scalar(value, profile)
+  if scalar == nil then return nil, code, message end
+  return '"x"'
+end
 function M.to_json(value)
-  yamx.generate(value, typed.to_scalar)
+  yamx.generate(value, check)
   local out = {}
   write(value, '', out)
   out[#out + 1] = '\n'

@@ -19,8 +19,11 @@ function write(value, indent) {
 
 // The core's generate checks do the validation: structure, keys, depth,
 // cycles and the typed range, with preorder node numbers and paths. Its YAML
-// text is discarded; collection depth is bounded at 32, so nesting stays cheap.
+// text is discarded, so every scalar is a placeholder that both profiles
+// accept: a raw M value such as '"x"' is exported although M cannot write it.
+// Collection depth is bounded at 32, so nesting stays cheap.
+const check = (value, profile) => { toScalar(value, profile); return '"x"'; };
 export function toJSON(value) {
-  generate(value, toScalar);
+  generate(value, check);
   return `${write(value, '')}\n`;
 }
