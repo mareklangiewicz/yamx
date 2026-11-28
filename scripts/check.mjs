@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { alpineGate } from './gate-env.mjs';
 import { cleanTree, recordPass } from './gate-ledger.mjs';
+import { gateTemporary } from './gate-temp.mjs';
 
 const args = process.argv.slice(2);
 if (args.length > 1 || (args.length && args[0] !== '--quick')) {
@@ -16,7 +17,7 @@ if (args.length > 1 || (args.length && args[0] !== '--quick')) {
 const quick = args[0] === '--quick';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const alpine = alpineGate(process.env);
-const temporary = mkdtempSync(join(tmpdir(), 'yamx-check-'));
+const temporary = gateTemporary(tmpdir());
 const start = performance.now();
 const startTree = quick ? null : cleanTree(root);
 const failures = [];
@@ -42,6 +43,7 @@ try {
   // Lint runs once, in the fast job and locally, with the pinned ShellCheck.
   if (!alpine) run('Static checks', 'sh', ['scripts/lint.sh']);
   run('Pre-push gate ledger', process.execPath, ['--test', 'test/gate-ledger.test.mjs']);
+  run('Temporary directories of killed gates', process.execPath, ['--test', 'test/gate-temp.test.mjs']);
   run('Deep job budget', process.execPath, ['--test', 'test/deep-budget.test.mjs']);
   if (!quick) {
     // Skip lists are expected: shell-only groups, and one profile standalone.
