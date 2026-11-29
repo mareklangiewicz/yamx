@@ -248,7 +248,7 @@ Describe 'Typed resolver (#25)'
     It 'writes an int record holding -0 as 0, as the native writers write a native -0'
       # Writers judge a number by its value (#29); only the reader rejects
       # the plain spelling -0, because YAML readers disagree on it.
-      Data printf '0|map||\n1|int|zero|-0\n'
+      Data printf '%b' '0|map||\n1|int|zero|-0\n'
       When call typed generate
       The status should be success
       The output should eq 'zero: 0'
@@ -256,7 +256,7 @@ Describe 'Typed resolver (#25)'
     End
 
     It 'rejects an integer beyond the safe range with E_RANGE on its record line'
-      Data printf '0|map||\n1|int|ok|1\n1|int|big|9007199254740992\n'
+      Data printf '%b' '0|map||\n1|int|ok|1\n1|int|big|9007199254740992\n'
       When call typed generate
       The status should eq 1
       The output should be blank
@@ -264,7 +264,7 @@ Describe 'Typed resolver (#25)'
     End
 
     It 'rejects a record kind it does not write with E_VALUE'
-      Data printf '0|map||\n1|str|ok|x\n1|scalar|v|x\n'
+      Data printf '%b' '0|map||\n1|str|ok|x\n1|scalar|v|x\n'
       When call typed generate
       The status should eq 1
       The output should be blank
@@ -386,7 +386,7 @@ Describe 'Typed resolver (#25)'
 
     It 'leaves YAM(M) values the core cannot write to E_SCALAR'
       # M values cannot hold a quote or a backslash, and are never plain.
-      Data printf '0|map||\n1|str|ok|x\n1|int|v|1\n'
+      Data printf '%b' '0|map||\n1|str|ok|x\n1|int|v|1\n'
       When call typed generate --profile M
       The status should eq 1
       The output should be blank

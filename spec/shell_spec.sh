@@ -92,7 +92,7 @@ Describe 'Shell library (#24)'
     End
 
     It 'carries TAB inside records separated by something else, leaving a raw scalar to the scalar check (#22)'
-      Data printf '0|map||\n1|scalar|a|x\ty\n'
+      Data printf '%b' '0|map||\n1|scalar|a|x\ty\n'
       When call with_input generate --resolver raw
       The status should eq 1
       The stderr should start with 'E_SCALAR line 2:'

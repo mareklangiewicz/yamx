@@ -153,7 +153,7 @@ Describe 'JSON export add-on (#26)'
     }
 
     It 'exports an int record holding -0 as 0, as typed generate writes it (#29)'
-      Data printf '0|map||\n1|int|zero|-0\n'
+      Data printf '%b' '0|map||\n1|int|zero|-0\n'
       When call json
       The status should be success
       The output should eq "$(printf '%s\n' '{' '  "zero": 0' '}')"
@@ -223,7 +223,7 @@ Describe 'JSON export add-on (#26)'
     End
 
     It 'reads standard input and any separator, keeping it inside the value'
-      Data printf '0;map;;\n1;scalar;a;x;y\n'
+      Data printf '%b' '0;map;;\n1;scalar;a;x;y\n'
       When call json --sep ';'
       The status should be success
       The output should eq "$(printf '%s\n' '{' '  "a": "x;y"' '}')"

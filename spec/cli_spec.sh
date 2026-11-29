@@ -61,7 +61,7 @@ Describe 'CLIs (#21)'
     End
 
     It 'publishes nothing before a late failure'
-      Data printf 'a: x\nb: y\nc: "x\n'
+      Data printf '%b' 'a: x\nb: y\nc: "x\n'
       When call cli_input parse
       The status should eq 1
       The output should be blank
@@ -89,7 +89,7 @@ Describe 'CLIs (#21)'
     End
 
     It 'validate with a resolver also resolves every scalar'
-      Data printf 'a: x\nb: yes\n'
+      Data printf '%b' 'a: x\nb: yes\n'
       When call cli_input validate --resolver typed
       The status should eq 1
       The output should be blank
@@ -110,7 +110,7 @@ Describe 'CLIs (#21)'
     End
 
     It 'raw generate reads only scalar records'
-      Data printf '0|map||\n1|str|a|x\n'
+      Data printf '%b' '0|map||\n1|str|a|x\n'
       When call cli_input generate --resolver raw
       The status should eq 1
       The stderr should start with 'E_VALUE line 2:'
@@ -141,14 +141,14 @@ RESOLVER
       }
 
       It 'parses with it, printing str records'
-        Data printf 'v: 1.0\nok: yes\n'
+        Data printf '%b' 'v: 1.0\nok: yes\n'
         When call cli_input parse --resolver "$(resolver_path)"
         The status should be success
         The output should eq "$(printf '%s\n' '0|map||' '1|str|v|1.0' '1|str|ok|YES')"
       End
 
       It 'generates with it'
-        Data printf '0|map||\n1|str|v|1.0\n'
+        Data printf '%b' '0|map||\n1|str|v|1.0\n'
         When call cli_input generate --resolver "$(resolver_path)"
         The status should be success
         The output should eq 'v: 1.0'
@@ -274,7 +274,7 @@ RESOLVER
     End
 
     It 'counts record lines by the terminator, and requires a final one'
-      Data printf '0|map||\0361|str|v|a\nb\0361|int|n|x\036'
+      Data printf '%b' '0|map||\0036' '1|str|v|a\nb\0036' '1|int|n|x\0036'
       When call cli_input generate --resolver typed --rs "$(rs_byte)"
       The status should eq 1
       The output should be blank
@@ -282,7 +282,7 @@ RESOLVER
     End
 
     It 'rejects records without a final terminator with E_NEWLINE'
-      Data printf '0|map||\0361|str|v|x'
+      Data printf '%b' '0|map||\0036' '1|str|v|x'
       When call cli_input generate --resolver typed --rs "$(rs_byte)"
       The status should eq 1
       The output should be blank
@@ -290,7 +290,7 @@ RESOLVER
     End
 
     It 'leaves a raw scalar holding LF to the scalar check'
-      Data printf '0|map||\0361|scalar|v|a\nb\036'
+      Data printf '%b' '0|map||\0036' '1|scalar|v|a\nb\0036'
       When call cli_input generate --resolver raw --rs "$(rs_byte)"
       The status should eq 1
       The output should be blank
