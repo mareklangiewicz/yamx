@@ -182,5 +182,6 @@ for (const [name, file, before, after, checks, profiles] of mutations) {
     console.log(`DETECTED${profiles.length ? ` (standalone ${profiles.join('+')} too)` : ''}: ${name}`);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
+withinRun.report();
 console.log(`${mutations.length - survivors}/${mutations.length} faults detected under ${shell} and ${lua}${skipJs ? ', JS skipped' : jsOnly ? ', JS only' : ''}`);
 process.exitCode = survivors ? 1 : 0;

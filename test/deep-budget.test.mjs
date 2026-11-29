@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-import { deepBudget } from '../scripts/deep-budget.mjs';
+import { budgetCheck, deepBudget } from '../scripts/deep-budget.mjs';
 import { deepSteps, lightJobs, plan } from '../scripts/ci-plan.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -39,4 +39,28 @@ test('each deep step fits its job timeout-minutes', () => {
       `${step}: budgets sum to ${total / 60_000} min, above the job's ${deep['timeout-minutes']}`);
   }
   assert.ok(deepBudget.benchmarkTargetMs <= deepBudget.benchmarkRunMs, 'a benchmark target fits its run');
+});
+
+// A run reports how much of each budget it used, so headroom is visible
+// before a slow runner overruns it; past three quarters it is a CI warning.
+test('a budget reports its use, as a GitHub warning past three quarters', () => {
+  let now = 0;
+  const lines = [];
+  const use = ms => {
+    now = 0;
+    const check = budgetCheck('dash benchmark target', 200_000, () => now, line => lines.push(line));
+    now = ms;
+    check();
+    check.report();
+  };
+  use(150_000);
+  use(150_001);
+  assert.deepEqual(lines, [
+    'dash benchmark target: 150.0 s of the 200 s budget (75%)',
+    '::warning::dash benchmark target: 150.0 s of the 200 s budget (75%)',
+  ]);
+  now = 0;
+  const check = budgetCheck('run', 1000, () => now, () => {});
+  now = 1001;
+  assert.throws(check, /run: time budget of 1 s exceeded/);
 });

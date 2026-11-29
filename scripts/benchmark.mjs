@@ -151,7 +151,9 @@ try {
         }
       }
     }
+    withinTarget.report();
   }
+  withinRun.report();
   console.error(`PASS: ${distribution ? 'standalone' : 'src'} ${count} bounded workload measurements; ${((performance.now() - started) / 1000).toFixed(1)}s`);
 } finally {
   rmSync(directory, { recursive: true, force: true });

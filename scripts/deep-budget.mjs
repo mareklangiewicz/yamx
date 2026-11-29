@@ -15,11 +15,21 @@ export const deepBudget = {
   setupMs: 180_000,
 };
 
+// Past this share of a budget, report() is a GitHub warning: the budget needs
+// raising or the step less work before a slow runner overruns it.
+export const budgetWarnShare = 0.75;
+
 // Returns a check that throws once `label` has run longer than budgetMs;
-// drivers call it between steps.
-export function budgetCheck(label, budgetMs) {
-  const started = performance.now();
-  return () => {
-    if (performance.now() - started > budgetMs) throw new Error(`${label}: time budget of ${budgetMs / 1000} s exceeded`);
+// drivers call it between steps, and check.report() when `label` is done.
+export function budgetCheck(label, budgetMs, now = () => performance.now(), log = console.error) {
+  const started = now();
+  const check = () => {
+    if (now() - started > budgetMs) throw new Error(`${label}: time budget of ${budgetMs / 1000} s exceeded`);
   };
+  check.report = () => {
+    const ms = now() - started;
+    const line = `${label}: ${(ms / 1000).toFixed(1)} s of the ${budgetMs / 1000} s budget (${Math.round(100 * ms / budgetMs)}%)`;
+    log(ms > budgetWarnShare * budgetMs ? `::warning::${line}` : line);
+  };
+  return check;
 }

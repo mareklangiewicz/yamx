@@ -256,7 +256,10 @@ in `scripts/deep-budget.mjs` (five minutes per mutation run and ten per
 benchmark run, plus a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
 lists exactly the script's steps and that each fits the job's
 `timeout-minutes`. An exceeded budget fails its step with its name instead of
-as a CI timeout; `--deep STEP` reruns one step locally.
+as a CI timeout; `--deep STEP` reruns one step locally. Each run prints how
+much of its budget it used, and a benchmark also prints each target's use.
+Past three quarters of a budget that line is a GitHub warning: raise the
+budget in `deep-budget.mjs` or give the step less work.
 
 A manual run of the Quality workflow can narrow its jobs to what a change
 needs. `jobs` names the jobs to run: `fast`, `browser`, `alpine` and deep
