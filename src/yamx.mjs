@@ -217,9 +217,9 @@ function parseBalanced(text, fromScalar) {
     const trimmed = lines[index].trimEnd();
     const body = trimmed.trimStart();
     // Only a line with UTF-8 needs the checks of where it may appear.
-    const wide = /[^\x20-\x7e]/.test(body);
+    const nonAscii = /[^\x20-\x7e]/.test(body);
     if (!holdsNode(body)) {
-      if (wide) checkAscii(body, line);
+      if (nonAscii) checkAscii(body, line);
       continue;
     }
     const indent = trimmed.length - body.length;
@@ -256,13 +256,13 @@ function parseBalanced(text, fromScalar) {
         const close = body.indexOf('"', 1);
         key = body.slice(1, close);
         colon = close + 1;
-        if (wide && close >= 0) checkAscii(key, line);
+        if (nonAscii && close >= 0) checkAscii(key, line);
         if (close < 0 || body[colon] !== ':' || !isQuotedKeyText(key)) fail('E_KEY', line, 'unsupported quoted key');
       } else {
         colon = body.indexOf(':');
         if (colon < 0) fail('E_SYNTAX', line, 'expected key: value');
         key = body.slice(0, colon);
-        if (wide) checkAscii(key, line);
+        if (nonAscii) checkAscii(key, line);
       }
       value = body.slice(colon + 1);
       if (value && value[0] !== ' ') fail('E_SYNTAX', line, 'expected a space after the colon');
@@ -270,7 +270,7 @@ function parseBalanced(text, fromScalar) {
       if (frame.node.has(key)) fail('E_DUPLICATE', line, 'duplicate mapping key');
       value = value.trimStart();
     }
-    if (wide) {
+    if (nonAscii) {
       // Everything after a closing quote, or the whole value, stays ASCII.
       const end = value[0] === '"' ? quotedEnd(value) : 0;
       if (end >= 0) checkAscii(value.slice(end), line);

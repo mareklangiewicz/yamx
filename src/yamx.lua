@@ -295,8 +295,8 @@ local function parse_balanced(text, from_scalar)
     local trimmed = rtrim(raw)
     local body = ltrim(trimmed)
     -- Only a line with UTF-8 needs the checks of where it may appear (#22).
-    local wide = body:find('[^\32-\126]') ~= nil
-    if wide and not holds_node(body) then check_ascii(body, line) end
+    local non_ascii = body:find('[^\32-\126]') ~= nil
+    if non_ascii and not holds_node(body) then check_ascii(body, line) end
     if holds_node(body) then
       local indent = #trimmed - #body
       if indent % 2 == 1 then fail('E_SYNTAX', line, 'expected two-space indentation') end
@@ -339,7 +339,7 @@ local function parse_balanced(text, from_scalar)
             local close = body:find('"', 2, true)
             colon = close and close + 1
             key = close and body:sub(2, close - 1)
-            if wide and close then check_ascii(key, line) end
+            if non_ascii and close then check_ascii(key, line) end
             if not close or body:sub(colon, colon) ~= ':' or not is_quoted_key_text(key) then
               fail('E_KEY', line, 'unsupported quoted key')
             end
@@ -347,7 +347,7 @@ local function parse_balanced(text, from_scalar)
             colon = body:find(':', 1, true)
             if not colon then fail('E_SYNTAX', line, 'expected key: value') end
             key = body:sub(1, colon - 1)
-            if wide then check_ascii(key, line) end
+            if non_ascii then check_ascii(key, line) end
           end
           value = body:sub(colon + 1)
           if value ~= '' and value:sub(1, 1) ~= ' ' then fail('E_SYNTAX', line, 'expected a space after the colon') end
@@ -356,7 +356,7 @@ local function parse_balanced(text, from_scalar)
           frame.keys[key] = true
           value = ltrim(value)
         end
-        if wide then
+        if non_ascii then
           -- Everything after a closing quote, or the whole value, stays ASCII.
           local finish = 1
           if value:sub(1, 1) == '"' then finish = quoted_end(value) end

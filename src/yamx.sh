@@ -507,9 +507,9 @@ _profile == "M" {
   _text = _rtrim($0)
   _body = _ltrim(_text)
   # Only a line with UTF-8 needs the checks of where it may appear (#22).
-  _wide = _body ~ /[^ -~]/
+  _nonascii = _body ~ /[^ -~]/
   if (_body == "" || substr(_body, 1, 1) == "#") {
-    if (_wide) _ascii(_body)
+    if (_nonascii) _ascii(_body)
     next
   }
   _indent = length(_text) - length(_body)
@@ -547,7 +547,7 @@ _profile == "M" {
       _close = index(substr(_body, 2), "\"")
       _key = substr(_body, 2, _close - 1)
       _colon = _close + 2
-      if (_wide && _close) _ascii(_key)
+      if (_nonascii && _close) _ascii(_key)
       if (!_close || substr(_body, _colon, 1) != ":" || !_quotedkeytext(_key))
         _reject("E_KEY", "unsupported quoted key")
       # Only a quoted key can hold the separator, which would split its record.
@@ -556,14 +556,14 @@ _profile == "M" {
       _colon = index(_body, ":")
       if (!_colon) _reject("E_SYNTAX", "expected key: value")
       _key = substr(_body, 1, _colon - 1)
-      if (_wide) _ascii(_key)
+      if (_nonascii) _ascii(_key)
     }
     _value = substr(_body, _colon + 1)
     if (_value != "" && substr(_value, 1, 1) != " ") _reject("E_SYNTAX", "expected a space after the colon")
     if (!_quoted && !_validkey(_key)) _reject("E_KEY", "unsupported key")
     _value = _ltrim(_value)
   }
-  if (_wide) {
+  if (_nonascii) {
     # Everything after a closing quote, or the whole value, stays ASCII, and
     # the quoted part holds only characters the core accepts.
     _end = substr(_value, 1, 1) == "\"" ? _quotedend(_value) : 1

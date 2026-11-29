@@ -85,23 +85,24 @@ function workload(profile, shape, size) {
 }
 
 // One shape per distinct cost, with its plan: validate, parse and generate
-// unless `ops` lists others, plus json with `json`. Among the shells, json
-// and `dash` shapes run only under dash: their cost is in od, awk and sort,
-// which every shell runs the same way. `only` names the one target, and `rs`
-// the record terminator when not LF.
+// unless `ops` lists others, plus json with `json`. `shells` lists the shells
+// a shape runs under, all by default, and json runs only under dash among
+// them: their cost is in od, awk and sort, which every shell runs the same
+// way. `only` names the one target, and `rs` the record terminator when not
+// LF.
 const shapes = {
   B: {
     nested: { json: true },
     'long-key': { json: true },
-    'quoted-key': { dash: true },
+    'quoted-key': { shells: ['dash'] },
     escapes: { json: true },
-    'quoted-long': { dash: true },
-    utf8: { dash: true },
+    'quoted-long': { shells: ['dash'] },
+    utf8: { shells: ['dash'] },
     'typed-escapes': {},
     // Typed strings holding LF need another record terminator (#22).
-    'typed-controls': { json: true, dash: true, rs: '\x1e' },
+    'typed-controls': { json: true, shells: ['dash'], rs: '\x1e' },
     // utf8 measures the core's scans; this adds the typed write check and export.
-    'typed-utf8': { ops: ['generate', 'json'], dash: true },
+    'typed-utf8': { ops: ['generate', 'json'], shells: ['dash'] },
     spaces: {},
     // The awk trim lives only in the shell library's validate.
     comment: { ops: ['validate'], only: 'dash' },
@@ -112,7 +113,7 @@ const shapes = {
 const operations = plan => plan.ops ?? ['validate', 'parse', 'generate', ...(plan.json ? ['json'] : [])];
 const shells = ['dash', 'bash', 'zsh'];
 const measured = (target, plan, operation) => plan.only ? target.name === plan.only
-  : target.name === 'dash' || !shells.includes(target.name) || (operation !== 'json' && !plan.dash);
+  : !shells.includes(target.name) || (operation === 'json' ? ['dash'] : plan.shells ?? shells).includes(target.name);
 // Each target gets its own hang guard; under BusyBox utilities, a shell
 // target took about 100 s of it.
 const started = performance.now();
