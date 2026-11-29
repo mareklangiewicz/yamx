@@ -206,33 +206,56 @@ yamx_typed_from_scalar() {
   return 1
 }
 
-# The duplicate-key name of key $1: [A-Za-z0-9_] only, injective, since _ is
-# encoded first and every other character becomes _ and its octal code.
-yamx__keyname() {
-  local k=$1 c code ifs=$IFS f first
-  case $k in *[!A-Za-z0-9]*) ;; *) yamx__kn=$k; return ;; esac
-  for c in _ ' ' '!' '"' '#' '$' '%' '&' "'" '(' ')' '*' '+' ',' '-' '.' '/' ':' ';' '<' '=' '>' '?' '@' '[' '\' ']' '^' '`' '{' '|' '}' '~'; do
-    case $k in *"$c"*) ;; *) continue ;; esac
-    case $c in
-      _) code=137 ;; ' ') code=040 ;; '!') code=041 ;; '"') code=042 ;; '#') code=043 ;; '$') code=044 ;;
-      '%') code=045 ;; '&') code=046 ;; "'") code=047 ;; '(') code=050 ;; ')') code=051 ;; '*') code=052 ;;
-      '+') code=053 ;; ',') code=054 ;; '-') code=055 ;; '.') code=056 ;; '/') code=057 ;; ':') code=072 ;;
-      ';') code=073 ;; '<') code=074 ;; '=') code=075 ;; '>') code=076 ;; '?') code=077 ;; '@') code=100 ;;
-      '[') code=133 ;; '\') code=134 ;; ']') code=135 ;; '^') code=136 ;; '`') code=140 ;; '{') code=173 ;;
-      '|') code=174 ;; '}') code=175 ;; '~') code=176 ;;
-    esac
-    IFS=$c
-    set -- ${k}x
-    IFS=$ifs
-    yamx__cat0
-    first=1
-    for f do
-      if [ -n "$first" ]; then first=; yamx__cat "$f"; else yamx__cat "_$code$f"; fi
-    done
-    k=$yamx__acc$yamx__buf
-    k=${k%x}
+# Every printable ASCII character but letters, digits and _: one IFS split on
+# them and a join with _ give a cheap, lossy name for a key.
+yamx__punct=' !"#$%&'"'"'()*+,-./:;<=>?@[\]^`{|}~'
+
+# Duplicate check for key $2 in the mapping at depth $1, at line $3. The fast
+# name is the key with its punctuation turned to _ (split and join run in C).
+# Keys go to a few buckets per mapping, named by the fast name's length and
+# first character, each an LF-separated list (no key holds LF) checked with
+# one case match. Few variables matter: dash and BusyBox ash slow down on
+# every variable access as their variable table grows (45x at 27,000,
+# measured), so a mapping's buckets are unset when it closes (yamx__close).
+yamx__dupcheck() {
+  local depth=$1 key=$2 at=$3 n b stored ifs=$IFS
+  case $key in
+    *[!A-Za-z0-9_]*)
+      IFS=$yamx__punct
+      set -- ${key}x
+      IFS=_
+      n=$*
+      IFS=$ifs
+      n=${n%x} ;;
+    *) n=$key ;;
+  esac
+  b=yamx__D_${depth}_${#n}_${n%"${n#?}"}
+  eval "stored=\${$b-}"
+  if [ -z "$stored" ]; then
+    eval "$b=\$key yamx__U_$depth=\"\$yamx__U_$depth $b\""
+    return
+  fi
+  case $yamx__lf$stored$yamx__lf in
+    *"$yamx__lf$key$yamx__lf"*) yamx__fail "$at" E_DUPLICATE 'repeated key in one mapping' ;;
+  esac
+  eval "$b=\$stored\$yamx__lf\$key"
+}
+
+# A node at depth $1 closes every collection from that depth down: unset
+# their buckets.
+yamx__close() {
+  local d=$1 list ifs=$IFS
+  while [ "$d" -le "$yamx__top" ]; do
+    eval "list=\${yamx__U_$d-}"
+    if [ -n "$list" ]; then
+      IFS=' '
+      unset $list
+      IFS=$ifs
+      eval "yamx__U_$d="
+    fi
+    d=$((d + 1))
   done
-  yamx__kn=$k
+  yamx__top=$1
 }
 
 yamx__fail() {
@@ -247,16 +270,12 @@ yamx__node() {
     parent=$((depth - 1))
     eval "ptype=\$yamx__T_$parent pid=\$yamx__I_$parent"
     if [ "$ptype" = map ]; then
-      if [ "$yamx__mode" = check ]; then
-        yamx__keyname "$key"
-        eval "seen=\${yamx__D_${pid}_$yamx__kn+x}"
-        [ -z "$seen" ] || yamx__fail "$at" E_DUPLICATE 'repeated key in one mapping'
-        eval "yamx__D_${pid}_$yamx__kn=1"
-      fi
+      [ "$yamx__mode" != check ] || yamx__dupcheck "$parent" "$key" "$at"
     else
       eval "idx=\$yamx__N_$parent; yamx__N_$parent=\$((idx + 1))"
     fi
   fi
+  [ "$yamx__mode" != check ] || yamx__close "$depth"
   yamx__count=$((yamx__count + 1))
   eval "yamx__T_$depth=\$kind yamx__I_$depth=\$yamx__count yamx__N_$depth=0"
   yamx_code= yamx_message=
@@ -344,7 +363,7 @@ yamx__scan() {
   local count=0 lineno=0 pending= pdepth pkey pline open=0 rootempty= layout eof=
   local lc_set=${LC_ALL+x} lc=${LC_ALL-} noglob=
   case $- in *f*) noglob=1 ;; esac
-  yamx__mode=$mode yamx__count=0
+  yamx__mode=$mode yamx__count=0 yamx__top=0
   LC_ALL=C
   set -f
   while :; do
