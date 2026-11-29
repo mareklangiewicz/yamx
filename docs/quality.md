@@ -244,15 +244,15 @@ same way, and under BusyBox utilities they took about half of each shell's
 time. `--distribution` measures the standalone CLIs, marked with
 `distribution: true` in the JSONL. Full runs record three samples and report
 the median as JSONL. A workload gets 15 seconds and each target of a driver
-run gets four and a half minutes, about twice the most a target has taken on
-CI. CI preserves the measurements as an artifact. These generous hang guards are gates; relative
+run gets six minutes, about 1.6 times the most a target has taken on a slow
+CI runner. CI preserves the measurements as an artifact. These generous hang guards are gates; relative
 performance thresholds await measurements stable enough to justify them.
 
 The deep checks are six named steps in `scripts/container-check.sh`: one
 mutation step per shell, one for the JS mutants, and the two benchmark runs.
 CI runs each step as its own job of the `deep` matrix, in parallel; `--deep`
 without a step runs them all, one at a time. Each step has a whole-run budget
-in `scripts/deep-budget.mjs` (five minutes per mutation run and eight per
+in `scripts/deep-budget.mjs` (five minutes per mutation run and ten per
 benchmark run, plus a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
 lists exactly the script's steps and that each fits the job's
 `timeout-minutes`. An exceeded budget fails its step with its name instead of
