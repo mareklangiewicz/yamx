@@ -67,6 +67,10 @@ regression-first workflow, resource budgets, and definition of done.
 `sh scripts/check.sh` is the complete gate; dash, Bash, and native zsh are
 required targets. `sh scripts/check.sh --quick` is the seconds-long editing loop
 and the pre-push hook; the complete gate and the heavier jobs run in CI.
+Agents push finished batches to main themselves, without asking, until YAMX
+1.0 (Marek, 2026-11-29). After a push, watch CI in the background and keep
+working; return to it when it fails. Run local tests one at a time, never in
+parallel: CI jobs may run in parallel, the developer's machine may not.
 Web page: `site/`, deployed from main by `.github/workflows/pages.yml`; read
 docs/quality.md#web-page before changing it.
 Node's built-in tests supplement ShellSpec for API and cross-language checks.
