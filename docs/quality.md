@@ -224,7 +224,8 @@ syntactically valid mutants are required; timeouts and process failures abort
 the check. Every listed mutant must be caught by a failed assertion. A
 survivor calls for investigation, not lowering a coverage target: the first
 run found that no byte spec fed a NUL. When refactoring changes a mutation
-anchor, update it and verify detection with `--only NAME`. Each mutant is
+anchor, update it and verify detection with `--only NAME`; `--only 'A|B'`
+checks several entries against one set of clean baselines. Each mutant is
 assembled into the standalone files, and the shared specification through the
 standalone CLIs of its listed profiles must catch it too; guards of native
 values that records cannot express, such as sparse arrays and cycles, list

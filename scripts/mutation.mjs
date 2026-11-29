@@ -1,10 +1,11 @@
 // A small reviewed fault catalogue: each mutant gets its own disposable copy
 // of the checkout, and must fail the checks named for it, both against src/
 // and against the standalone files it is assembled into.
-//   YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs [--skip-js] [--only TEXT]
+//   YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs [--skip-js] [--only TEXT[|TEXT...]]
 // --skip-js leaves out the JS mutants, which do not depend on the shell or
 // Lua under test; the deep job runs them once. --only keeps the mutants whose
-// name includes TEXT, for checking a new or changed entry.
+// name includes any of the |-separated TEXTs, for checking new or changed
+// entries; the clean baselines then run once for the whole batch.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const shell = process.env.YAMX_SHELL || 'dash';
 const lua = process.env.YAMX_LUA || 'lua5.1';
 const skipJs = process.argv.includes('--skip-js');
-const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split('|') : [''];
 const shellspec = process.env.SHELLSPEC ? resolve(process.env.SHELLSPEC)
   : existsSync(join(root, '.tools/shellspec/shellspec')) ? join(root, '.tools/shellspec/shellspec') : 'shellspec';
 
@@ -86,7 +87,7 @@ const mutations = [
   ['Lua CLI LF value record', 'src/yamx-cli.lua', "type(value) == 'string' and value:find('\\n', 1, true)", 'false', ['typed_spec.sh'], ['B']],
   ['Lua CLI key separator record', 'src/yamx-cli.lua', 'depth > 0 and key:find(sep, 1, true)', 'false', ['cli_spec.sh'], ['B']],
   ['Lua CLI record terminator choice', 'src/yamx-cli.lua', " or rs == '\\t'", '', ['cli_spec.sh'], ['B']],
-].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));
+].filter(([name]) => !(skipJs && name.startsWith('JS ')) && only.some(text => name.includes(text)));
 
 const implementation = file => file.endsWith('.mjs') ? 'js' : file.endsWith('.lua') ? 'lua' : 'shell';
 const specEnv = impl => impl === 'js' ? { YAMX_IMPL: 'js' } : impl === 'lua' ? { YAMX_IMPL: 'lua', YAMX_LUA: lua }
