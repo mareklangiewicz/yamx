@@ -326,6 +326,7 @@ Describe 'Typed resolver (#25)'
       # all, so the record input check rejects them before any field check.
       Parameters
         'a truncated sequence' '\0303'
+        'an encoded surrogate' '\0355\0240\0200'
         'ESC' '\033'
       End
       It "rejects a str record holding $1 with E_CHARACTER"

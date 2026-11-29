@@ -41,7 +41,7 @@ const mutations = [
   ['shell comment trim', 'src/yamx.sh', '_rtrim(substr(value, 1, hash - 1))', 'substr(value, 1, hash - 1)', ['core_spec.sh'], ['B']],
   ['shell M scalar check', 'src/yamx.sh', 'if (_profile == "M") return text ~ /^"[^"\\\\]*"$/', 'if (_profile == "M") return 1', ['core_spec.sh'], ['M']],
   ['shell quoted key text', 'src/yamx.sh', '!index(key, "\\"") && !index(key, "\\\\")', '!index(key, "\\"")', ['core_spec.sh'], ['B']],
-  ['shell UTF-8 surrogates', 'src/yamx.sh', 'if (last == 237) high = 159', 'if (0) high = 159', ['core_spec.sh'], ['B']],
+  ['shell UTF-8 surrogates', 'src/yamx.sh', 'if (last == 237) high = 159', 'if (0) high = 159', ['typed_spec.sh'], ['B']],
   ['shell UTF-8 C1 controls', 'src/yamx.sh', '_c1 = "\\302[\\200-\\237]"', '_c1 = "\\302[\\200-\\204]"', ['core_spec.sh'], ['B']],
   ['shell document refused characters', 'src/yamx.sh', 'if (_end > 1 && !_utf8text(', 'if (_end > 1 && 0 && !_utf8text(', ['core_spec.sh'], ['B']],
   ['shell ASCII outside quotes', 'src/yamx.sh', 'if (text ~ /[^ -~]/) _reject("E_CHARACTER"', 'if (0) _reject("E_CHARACTER"', ['core_spec.sh'], ['B']],
