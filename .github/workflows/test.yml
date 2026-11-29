@@ -1,6 +1,8 @@
 name: Quality
 on:
+  # Other branches run only when dispatched (docs/quality.md#deeper-loops).
   push:
+    branches: [main]
   pull_request:
   # A manual run can narrow the jobs; empty inputs run everything.
   workflow_dispatch:

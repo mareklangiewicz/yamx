@@ -269,9 +269,20 @@ fails. A manual run never deploys the page.
 gh workflow run test.yml -f jobs=mutation-js -f only='JS CLI'
 ```
 
-CI runs fast, Alpine, and deep checks on pushes and pull requests, and weekly to
-expose environment drift. GitHub's runtime job limits bound whole jobs as well.
-Workflow configuration alone does not establish required branch protection.
+Pushes run the workflow only on main. To check a change before it lands
+there, push it to a scratch branch and dispatch on that branch, then delete
+the branch:
+
+```sh
+git push origin HEAD:scratch/NAME
+gh workflow run test.yml --ref scratch/NAME -f jobs=fast
+git push origin --delete scratch/NAME
+```
+
+CI runs fast, Alpine, and deep checks on pushes to main and on pull requests,
+and weekly to expose environment drift. GitHub's runtime job limits bound whole
+jobs as well. Workflow configuration alone does not establish required branch
+protection.
 
 ## Definition of done
 
