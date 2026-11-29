@@ -114,15 +114,14 @@ const operations = plan => plan.ops ?? ['validate', 'parse', 'generate', ...(pla
 const shells = ['dash', 'bash', 'zsh'];
 const measured = (target, plan, operation) => plan.only ? target.name === plan.only
   : !shells.includes(target.name) || (operation === 'json' ? ['dash'] : plan.shells ?? shells).includes(target.name);
-// Each target gets its own hang guard; under BusyBox utilities, a shell
-// target took about 100 s of it.
+// Each target gets its own hang guard (deep-budget.mjs).
 const started = performance.now();
 // The whole run has a budget too, so the deep job fits its timeout.
 const withinRun = budgetCheck(`benchmark${distribution ? ' --distribution' : ''} run`, deepBudget.benchmarkRunMs);
 let count = 0;
 try {
   for (const target of targets) {
-    const withinTarget = budgetCheck(`${target.name} benchmark target`, 150_000);
+    const withinTarget = budgetCheck(`${target.name} benchmark target`, deepBudget.benchmarkTargetMs);
     for (const profile of ['B', 'M']) for (const [shape, plan] of Object.entries(shapes[profile])) {
       const rs = plan.rs ?? '\n';
       for (const size of sizes) {

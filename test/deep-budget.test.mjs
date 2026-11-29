@@ -38,4 +38,5 @@ test('each deep step fits its job timeout-minutes', () => {
     assert.ok(total <= deep['timeout-minutes'] * 60_000,
       `${step}: budgets sum to ${total / 60_000} min, above the job's ${deep['timeout-minutes']}`);
   }
+  assert.ok(deepBudget.benchmarkTargetMs <= deepBudget.benchmarkRunMs, 'a benchmark target fits its run');
 });

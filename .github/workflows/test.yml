@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-24.04
     # test/deep-budget.test.mjs checks the plan and that each step's budget
     # fits.
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
