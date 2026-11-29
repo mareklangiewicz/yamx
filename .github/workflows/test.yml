@@ -73,18 +73,26 @@ jobs:
       - name: BusyBox portability, native zsh, and the gate without lint
         run: ENGINE=docker sh scripts/portability.sh
   deep:
+    name: deep (${{ matrix.step }})
     runs-on: ubuntu-24.04
-    # test/deep-budget.test.mjs checks that the runs' budgets fit.
-    timeout-minutes: 30
+    # test/deep-budget.test.mjs checks that the matrix lists exactly the deep
+    # steps of container-check.sh and that each step's budget fits.
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [mutation-dash, mutation-bash, mutation-zsh, mutation-js, benchmark, benchmark-distribution]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Mutation and scaling checks in the bounded baseline environment
-        run: ENGINE=docker sh scripts/portability.sh --deep
+      - name: The ${{ matrix.step }} step in the bounded baseline environment
+        run: ENGINE=docker sh scripts/portability.sh --deep "$STEP"
+        env:
+          STEP: ${{ matrix.step }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && startsWith(matrix.step, 'benchmark')
         with:
-          name: scaling-measurements
-          path: .quality-out/benchmark.jsonl
+          name: scaling-measurements-${{ matrix.step }}
+          path: .quality-out/${{ matrix.step }}.jsonl
           if-no-files-found: warn

@@ -1,5 +1,6 @@
-// Per-run budgets for the CI deep job; see docs/quality.md#deeper-loops.
-// CI measured 80-143 s per mutation run and 132-223 s per benchmark run.
+// Per-run budgets for the CI deep steps; see docs/quality.md#deeper-loops.
+// CI measured about 136-249 s per mutation run (JS mutants then included in
+// the dash run) and 206 s per benchmark run (run 46249960623).
 export const deepBudget = {
   mutationRunMs: 300_000,
   benchmarkRunMs: 300_000,

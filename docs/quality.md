@@ -203,7 +203,7 @@ authorization. After deploying, `scripts/verify-pages.mjs` polls the live
 
 ```sh
 sh scripts/portability.sh        # pinned Alpine base, gate without lint + BusyBox ash
-sh scripts/portability.sh --deep # mutations in dash/bash/zsh + full scaling samples
+sh scripts/portability.sh --deep [STEP] # mutations in dash/bash/zsh + full scaling samples
 ```
 
 Use `ENGINE=docker` instead of the default Podman if desired. Containers mount
@@ -229,9 +229,9 @@ checks several entries against one set of clean baselines. Each mutant is
 assembled into the standalone files, and the shared specification through the
 standalone CLIs of its listed profiles must catch it too; guards of native
 values that records cannot express, such as sparse arrays and cycles, list
-none. The deep job runs the catalogue under dash with Lua 5.1, Bash with
-LuaJIT and zsh with Lua 5.4; the JS mutants run only in the first
-(`--skip-js`).
+none. The deep steps run the catalogue under dash with Lua 5.1, Bash with
+LuaJIT and zsh with Lua 5.4, each with `--skip-js`, and the JS mutants once in
+a step of their own (`--only 'JS '`).
 
 Scaling workloads (`scripts/benchmark.mjs`) exercise increasing record counts,
 long plain and quoted keys and values, escape and space runs, dense UTF-8,
@@ -249,12 +249,15 @@ BusyBox before the json and comment shapes were limited to dash. CI preserves th
 measurements as an artifact. These generous hang guards are gates; relative
 performance thresholds await measurements stable enough to justify them.
 
-Each deep-job run also has a whole-run budget in `scripts/deep-budget.mjs`:
-five minutes per mutation run and per benchmark run, plus a setup allowance.
-`test/deep-budget.test.mjs` checks that the runs `container-check.sh --deep`
-makes fit the job's `timeout-minutes`. After adding a workload, a mutant or a
-driver run, run `sh scripts/portability.sh --deep` before pushing: an exceeded
-budget fails there with its name instead of as a CI timeout.
+The deep checks are six named steps in `scripts/container-check.sh`: one
+mutation step per shell, one for the JS mutants, and the two benchmark runs.
+CI runs each step as its own job of the `deep` matrix, in parallel; `--deep`
+without a step runs them all, one at a time. Each step has a whole-run budget
+in `scripts/deep-budget.mjs` (five minutes per mutation and benchmark run, plus
+a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
+lists exactly the script's steps and that each fits the job's
+`timeout-minutes`. An exceeded budget fails its step with its name instead of
+as a CI timeout; `--deep STEP` reruns one step locally.
 
 CI runs fast, Alpine, and deep checks on pushes and pull requests, and weekly to
 expose environment drift. GitHub's runtime job limits bound whole jobs as well.

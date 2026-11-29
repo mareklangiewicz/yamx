@@ -16,23 +16,29 @@ for (const path of paths)
 ln -s /opt/dependencies/node_modules /work/node_modules
 cd /work
 apk info -v
+# The deep steps. CI runs each as its own job, in parallel; --deep without a
+# step runs them all, one at a time. test/deep-budget.test.mjs checks that the
+# CI matrix lists exactly these steps and that each fits its job's timeout.
+deep_steps='mutation-dash mutation-bash mutation-zsh mutation-js benchmark benchmark-distribution'
+deep_step() {
+  case "$1" in
+    mutation-dash) YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs --skip-js ;;
+    mutation-bash) YAMX_SHELL=bash YAMX_LUA=luajit node scripts/mutation.mjs --skip-js ;;
+    mutation-zsh) YAMX_SHELL=zsh YAMX_LUA=lua5.4 node scripts/mutation.mjs --skip-js ;;
+    # JS mutants do not depend on the shell or Lua, so they run once.
+    mutation-js) YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs --only 'JS ' ;;
+    benchmark) node scripts/benchmark.mjs --full > /out/benchmark.jsonl ;;
+    benchmark-distribution) node scripts/benchmark.mjs --full --distribution > /out/benchmark-distribution.jsonl ;;
+    *) printf 'unknown deep step: %s (one of: %s)\n' "$1" "$deep_steps" >&2; exit 2 ;;
+  esac
+}
 case "${1:-}" in
   --deep)
-    # JS mutants do not depend on the shell or Lua, so only the first run has them.
-    for shell in dash bash zsh; do
-      case "$shell" in
-        dash) lua=lua5.1 skip= ;;
-        bash) lua=luajit skip=--skip-js ;;
-        zsh) lua=lua5.4 skip=--skip-js ;;
-      esac
-      YAMX_SHELL=$shell YAMX_LUA=$lua node scripts/mutation.mjs ${skip:+"$skip"}
-    done
-    node scripts/benchmark.mjs --full > /out/benchmark.jsonl
-    node scripts/benchmark.mjs --full --distribution >> /out/benchmark.jsonl
+    if [ -n "${2:-}" ]; then deep_step "$2"; else for step in $deep_steps; do deep_step "$step"; done; fi
     exit 0
     ;;
   '') ;;
-  *) printf 'usage: sh scripts/portability.sh [--deep]\n' >&2; exit 2 ;;
+  *) printf 'usage: sh scripts/portability.sh [--deep [STEP]]\n' >&2; exit 2 ;;
 esac
 YAMX_GATE=alpine sh scripts/check.sh
 # BusyBox ash + BusyBox od/awk/sort are an additional required environment.

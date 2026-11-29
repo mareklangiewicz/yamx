@@ -3,7 +3,7 @@
 // and against the standalone files it is assembled into.
 //   YAMX_SHELL=dash YAMX_LUA=lua5.1 node scripts/mutation.mjs [--skip-js] [--only TEXT[|TEXT...]]
 // --skip-js leaves out the JS mutants, which do not depend on the shell or
-// Lua under test; the deep job runs them once. --only keeps the mutants whose
+// Lua under test; a deep step of their own runs them once. --only keeps the mutants whose
 // name includes any of the |-separated TEXTs, for checking new or changed
 // entries; the clean baselines then run once for the whole batch.
 import { spawnSync } from 'node:child_process';
