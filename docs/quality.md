@@ -231,7 +231,7 @@ standalone CLIs of its listed profiles must catch it too; guards of native
 values that records cannot express, such as sparse arrays and cycles, list
 none. The deep steps run the catalogue under dash with Lua 5.1, Bash with
 LuaJIT and zsh with Lua 5.4, each with `--skip-js`, and the JS mutants once in
-a step of their own (`--only 'JS '`).
+a step of their own (`--js-only`).
 
 Scaling workloads (`scripts/benchmark.mjs`) exercise increasing record counts,
 long plain and quoted keys and values, escape and space runs, dense UTF-8,
@@ -258,6 +258,16 @@ a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
 lists exactly the script's steps and that each fits the job's
 `timeout-minutes`. An exceeded budget fails its step with its name instead of
 as a CI timeout; `--deep STEP` reruns one step locally.
+
+A manual run of the Quality workflow can narrow the deep checks to what a
+change needs; the fast, Alpine and browser jobs always run. `steps` names
+deep steps (empty runs all, `none` runs no deep step), and `only` narrows the
+mutation steps like `--only`; a step that `only` leaves without mutants
+fails. A manual run never deploys the page.
+
+```sh
+gh workflow run test.yml -f steps=mutation-js -f only='JS CLI'
+```
 
 CI runs fast, Alpine, and deep checks on pushes and pull requests, and weekly to
 expose environment drift. GitHub's runtime job limits bound whole jobs as well.

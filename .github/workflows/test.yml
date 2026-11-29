@@ -2,7 +2,15 @@ name: Quality
 on:
   push:
   pull_request:
+  # A manual run can narrow the deep checks; empty inputs run everything.
   workflow_dispatch:
+    inputs:
+      steps:
+        description: Deep steps to run, space-separated (empty runs all, none runs no deep step)
+        default: ''
+      only:
+        description: Mutant filter for the mutation steps (mutation.mjs --only, A|B for several)
+        default: ''
   schedule:
     - cron: '17 6 * * 1'
 permissions:
@@ -72,16 +80,32 @@ jobs:
           persist-credentials: false
       - name: BusyBox portability, native zsh, and the gate without lint
         run: ENGINE=docker sh scripts/portability.sh
+  # The deep matrix: every step of container-check.sh, or a dispatch's steps.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      steps: ${{ steps.plan.outputs.steps }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: plan
+        run: node scripts/deep-plan.mjs >> "$GITHUB_OUTPUT"
+        env:
+          STEPS: ${{ inputs.steps }}
   deep:
     name: deep (${{ matrix.step }})
+    needs: plan
+    if: needs.plan.outputs.steps != '[]'
     runs-on: ubuntu-24.04
-    # test/deep-budget.test.mjs checks that the matrix lists exactly the deep
-    # steps of container-check.sh and that each step's budget fits.
+    # test/deep-budget.test.mjs checks the plan and that each step's budget
+    # fits.
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        step: [mutation-dash, mutation-bash, mutation-zsh, mutation-js, benchmark, benchmark-distribution]
+        step: ${{ fromJSON(needs.plan.outputs.steps) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -90,6 +114,7 @@ jobs:
         run: ENGINE=docker sh scripts/portability.sh --deep "$STEP"
         env:
           STEP: ${{ matrix.step }}
+          YAMX_ONLY: ${{ inputs.only }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && startsWith(matrix.step, 'benchmark')
         with:
