@@ -31,8 +31,8 @@ One piece of a document's tree: a scalar, a sequence or a mapping.
 A node holding one piece of text rather than other nodes. In the untyped view
 a scalar is its exact source text, including any quotes and escapes, for
 example `true` or `"a\n"`; YAML's "double-quoted scalar" likewise includes
-its quotes. A key is not a scalar here, even
-when double-quoted, although YAML calls it a scalar node.
+its quotes. A key is not a scalar here, even when double-quoted, although
+YAML calls it a scalar node.
 _Avoid_: token, scalar token, raw value, untyped string
 
 **Value**:
@@ -46,8 +46,8 @@ literal and folded styles are unsupported constructs.
 **Key**:
 A mapping key: a string fixed by the core parser that never goes through a
 resolver. A key is written plain or, where the profile allows it,
-double-quoted; a quoted key has no escapes, so the key is the text between the
-quotes and `"a"` is the same key as `a`.
+double-quoted; either way the key is its text (see
+[B's keys](docs/balanced.md#keys)).
 
 **Core parser**:
 The part of an implementation that accepts a profile's structure and finds

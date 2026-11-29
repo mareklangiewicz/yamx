@@ -120,15 +120,16 @@ depth SEP kind SEP key SEP value RS
   kind or plain key: not a space, letter, digit, `_`, `$`, `.`, `/` or `-`.
   The default is `|`, which `IFS='|' read -r depth kind key value` splits
   safely; TAB is IFS whitespace, so `read` would collapse an item's empty key.
-  A quoted key can hold the SEP byte, such as `"a|b"`; parse rejects it with
-  `E_RECORD` on its input line, naming `--sep`.
+  A quoted key can hold the SEP byte, such as `"a|b"`; parse rejects it
+  (`E_RECORD`).
 - `--rs` takes LF, the default, or one C0 control byte other than NUL, TAB and
   CR, such as `\036` (#22). Under LF, parse rejects a value holding LF, a
-  typed string from `\n`, with `E_RECORD` on its input line, naming `--rs`.
-  Under any other terminator no value or key can hold RS, so LF is ordinary
-  value text: `--rs "$(printf '\036')"` carries such strings, and awk
-  consumers set `RS` to match. Record lines count by RS, and a missing final
-  RS is `E_NEWLINE`.
+  typed string from `\n` (`E_RECORD`). Under any other terminator no value
+  or key can hold RS, so LF is ordinary value text: `--rs "$(printf '\036')"`
+  carries such strings, and awk consumers set `RS` to match. Record lines
+  count by RS, and a missing final RS is `E_NEWLINE`.
+- `E_RECORD` is reported on the input line, and its message names the
+  option to change.
 
 ```
 0|map||

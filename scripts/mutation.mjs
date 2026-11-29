@@ -42,7 +42,7 @@ const mutations = [
   ['shell UTF-8 C1 controls', 'src/yamx.sh', 'code < 160 || code == 8232', 'code < 128 || code == 8232', ['core_spec.sh'], ['B']],
   ['shell ASCII outside quotes', 'src/yamx.sh', 'if (text ~ /[^ -~]/) _reject("E_CHARACTER"', 'if (0) _reject("E_CHARACTER"', ['core_spec.sh'], ['B']],
   ['shell written UTF-8 check', 'src/yamx.sh', 'if (rest ~ /[^ -~]/) return 0', 'if (0) return 0', ['shell_spec.sh'], ['B']],
-  ['shell LF value record', 'src/yamx.sh', '_rs == "\\n" && index(value, "\\n")', '_rs == "\\n" && 0', ['cli_spec.sh', 'typed_spec.sh'], ['B']],
+  ['shell LF value record', 'src/yamx.sh', '_rs == "\\n" && index(value, "\\n")', '_rs == "\\n" && 0', ['typed_spec.sh'], ['B']],
   ['shell key separator record', 'src/yamx.sh', 'if (_op == "parse" && index(_key, _sep))', 'if (0)', ['cli_spec.sh'], ['B']],
   ['shell record terminator choice', 'src/yamx.sh', '\\010\\012\\013', '\\010\\011\\012\\013', ['cli_spec.sh'], ['B']],
   ['shell typed quote decoding', 'src/yamx-typed.awk', 'gsub(/\\\\"/, "\\"", s)', 's = s', ['typed_spec.sh'], ['B']],
@@ -68,7 +68,7 @@ const mutations = [
   ['JS JSON backslash escaping', 'src/yamx-json.mjs', 'text.replace(/[\\\\"\\n\\t\\r]/g,', 'text.replace(/["\\n\\t\\r]/g,', ['json_spec.sh'], ['B']],
   ['JS CLI record duplicates', 'src/yamx-cli.mjs', "if (parent.has(key)) fail('E_DUPLICATE'", "if (false) fail('E_DUPLICATE'", ['cli_spec.sh'], ['B']],
   ['JS CLI partial output', 'src/yamx-cli.mjs', "let output = '';", "process.stdout.write('leak\\n'); let output = '';", ['core_spec.sh'], ['M', 'B']],
-  ['JS CLI LF value record', 'src/yamx-cli.mjs', "typeof value === 'string' && value.includes('\\n')", 'false', ['cli_spec.sh', 'typed_spec.sh'], ['B']],
+  ['JS CLI LF value record', 'src/yamx-cli.mjs', "typeof value === 'string' && value.includes('\\n')", 'false', ['typed_spec.sh'], ['B']],
   ['JS CLI key separator record', 'src/yamx-cli.mjs', 'if (depth && key.includes(sep))', 'if (false)', ['cli_spec.sh'], ['B']],
   ['JS CLI record terminator choice', 'src/yamx-cli.mjs', '[\\x01-\\x08\\x0a-\\x0c', '[\\x01-\\x0c', ['cli_spec.sh'], ['B']],
 
@@ -83,7 +83,7 @@ const mutations = [
   ['Lua typed TAB escape', 'src/yamx-typed.lua', " t = '\\t',", '', ['typed_spec.sh'], ['B']],
   ['Lua JSON separators', 'src/yamx-json.lua', "i < #value and ',\\n' or '\\n'", "'\\n'", ['json_spec.sh'], ['B']],
   ['Lua CLI TAB and CR records', 'src/yamx-cli.lua', "yamx.unsupported_byte(checked, true, profile)", "yamx.unsupported_byte(checked, false, profile)", ['cli_spec.sh'], ['B']],
-  ['Lua CLI LF value record', 'src/yamx-cli.lua', "type(value) == 'string' and value:find('\\n', 1, true)", 'false', ['cli_spec.sh', 'typed_spec.sh'], ['B']],
+  ['Lua CLI LF value record', 'src/yamx-cli.lua', "type(value) == 'string' and value:find('\\n', 1, true)", 'false', ['typed_spec.sh'], ['B']],
   ['Lua CLI key separator record', 'src/yamx-cli.lua', 'depth > 0 and key:find(sep, 1, true)', 'false', ['cli_spec.sh'], ['B']],
   ['Lua CLI record terminator choice', 'src/yamx-cli.lua', " or rs == '\\t'", '', ['cli_spec.sh'], ['B']],
 ].filter(([name]) => !(skipJs && name.startsWith('JS ')) && name.includes(only));

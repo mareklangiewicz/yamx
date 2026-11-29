@@ -78,11 +78,10 @@ or double-quoted.
   characters other than `"` and `\`. There are no escapes, so the key is the
   text between the quotes: `"123"`, `"notepad++"` and `"a b"` are keys, and
   `"a"` is the same key as `a`. An excluded word is allowed when quoted:
-  `"yes"` is the key `yes`. The empty key `""` and any other quoted key are
-  `E_KEY`.
+  `"yes"` is the key `yes`.
 - Keys are unique within each mapping by their text (`E_DUPLICATE`), never
   across mappings.
-- Other keys are `E_KEY`. Keys currently have no length bound; YAML limits
+- Other keys, such as the empty `""`, are `E_KEY`. Keys currently have no length bound; YAML limits
   implicit keys to 1,024 characters, so longer keys accepted here are not
   strictly valid YAML. M has the same known limitation.
 
@@ -96,9 +95,10 @@ spelling: `True`, `0x1F`, `.inf` and `~` are all scalars in the untyped view.
   backtick; `-` starts one only before a non-space. A plain scalar cannot
   contain `: `, ends before a ` #` comment, cannot end in `:`, and loses its
   trailing spaces.
-- **Double-quoted** scalars are one line and may hold the UTF-8 above. A `\`
-  consumes the next character, and the first other `"` closes the scalar;
-  nothing is decoded. Only spaces and a comment may follow the closing quote.
+- **Double-quoted** scalars are one line and may hold the UTF-8 above. A
+  `\` consumes the next character, and the first other `"` closes the
+  scalar; nothing is decoded. Only spaces and a comment may follow the
+  closing quote.
 - Single-quoted, literal, folded and multiline scalars, tags, anchors, aliases
   and merge keys are unsupported (`E_SYNTAX`).
 

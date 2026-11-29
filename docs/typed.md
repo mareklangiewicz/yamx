@@ -105,8 +105,7 @@ serializes values, one way; there is no JSON input and no text shortcut.
   their strings hold only M's characters.
 - The format is insertion order, two-space indentation, one final LF, `{}` and
   `[]` for empty collections, `-0` as `0`, UTF-8 written raw, and only `"`,
-  `\`, LF (`\n`), TAB (`\t`) and CR (`\r`) escaped. The CLIs' `json`
-  operation never meets the record limits of `--sep` and `--rs`.
+  `\`, LF (`\n`), TAB (`\t`) and CR (`\r`) escaped.
   `__proto__` and `constructor` are ordinary keys.
 
 ```sh
