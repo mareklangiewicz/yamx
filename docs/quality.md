@@ -259,14 +259,14 @@ lists exactly the script's steps and that each fits the job's
 `timeout-minutes`. An exceeded budget fails its step with its name instead of
 as a CI timeout; `--deep STEP` reruns one step locally.
 
-A manual run of the Quality workflow can narrow the deep checks to what a
-change needs; the fast, Alpine and browser jobs always run. `steps` names
-deep steps (empty runs all, `none` runs no deep step), and `only` narrows the
+A manual run of the Quality workflow can narrow its jobs to what a change
+needs. `jobs` names the jobs to run: `fast`, `browser`, `alpine` and deep
+steps; empty runs all, and every other job is skipped. `only` narrows the
 mutation steps like `--only`; a step that `only` leaves without mutants
 fails. A manual run never deploys the page.
 
 ```sh
-gh workflow run test.yml -f steps=mutation-js -f only='JS CLI'
+gh workflow run test.yml -f jobs=mutation-js -f only='JS CLI'
 ```
 
 CI runs fast, Alpine, and deep checks on pushes and pull requests, and weekly to

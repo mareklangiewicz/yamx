@@ -2,11 +2,11 @@ name: Quality
 on:
   push:
   pull_request:
-  # A manual run can narrow the deep checks; empty inputs run everything.
+  # A manual run can narrow the jobs; empty inputs run everything.
   workflow_dispatch:
     inputs:
-      steps:
-        description: Deep steps to run, space-separated (empty runs all, none runs no deep step)
+      jobs:
+        description: Jobs to run, space-separated (fast, browser, alpine or a deep step; empty runs all)
         default: ''
       only:
         description: Mutant filter for the mutation steps (mutation.mjs --only, A|B for several)
@@ -17,6 +17,8 @@ permissions:
   contents: read
 jobs:
   fast:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'fast')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -56,6 +58,8 @@ jobs:
       - name: Fresh-checkout setup regression
         run: node --test test/setup.test.mjs
   browser:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'browser')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -72,6 +76,8 @@ jobs:
       - name: Headless page checks under /yamx/
         run: node --test test/browser.test.mjs
   alpine:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'alpine')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -80,20 +86,22 @@ jobs:
           persist-credentials: false
       - name: BusyBox portability, native zsh, and the gate without lint
         run: ENGINE=docker sh scripts/portability.sh
-  # The deep matrix: every step of container-check.sh, or a dispatch's steps.
+  # Which jobs run: all of them, or the ones a dispatch names. The deep
+  # matrix runs one step of container-check.sh per job.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
       steps: ${{ steps.plan.outputs.steps }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - id: plan
-        run: node scripts/deep-plan.mjs >> "$GITHUB_OUTPUT"
+        run: node scripts/ci-plan.mjs >> "$GITHUB_OUTPUT"
         env:
-          STEPS: ${{ inputs.steps }}
+          JOBS: ${{ inputs.jobs }}
   deep:
     name: deep (${{ matrix.step }})
     needs: plan
