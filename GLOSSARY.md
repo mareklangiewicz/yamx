@@ -64,3 +64,15 @@ The resolver whose values are the scalars themselves.
 **Typed resolver**:
 The resolver that accepts only spellings that common YAML 1.1 and 1.2 readers
 all read the same way, and rejects every other spelling.
+
+## Visiting
+
+**Visitor**:
+A function called once for each node of an accepted document, in document
+order, after resolution. It can produce output, collect data or reject the
+node. A document that is rejected is never visited.
+_Avoid_: handler, callback, emitter, node hook
+
+**Record**:
+One line of the record format, describing one node: its depth, kind, key and
+value. Records are what the built-in record visitor produces.
