@@ -75,7 +75,7 @@ function M.to_scalar(value, profile)
     return string.format('%d', value)
   end
   if kind ~= 'string' then return nil, 'E_VALUE', 'typed values are strings, booleans, typed.null and integers' end
-  if yamx.unsupported_byte(value, true) then
+  if yamx.unsupported_byte(value, 'string') then
     return nil, 'E_STRING', 'strings hold LF, TAB, CR and the characters the core accepts'
   end
   if yamx.is_scalar(value, profile) and plain_string(value) then return value end

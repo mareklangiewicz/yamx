@@ -52,7 +52,7 @@ export function toScalar(value, profile) {
     return String(value); // -0 is written 0
   }
   if (typeof value !== 'string') reject('E_VALUE', 'typed values are strings, booleans, null and integers');
-  if (unsupportedCharacter(value, true) >= 0)
+  if (unsupportedCharacter(value, 'string') >= 0)
     reject('E_STRING', 'strings hold LF, TAB, CR and the characters the core accepts');
   if (isScalar(value, profile) && plainString(value)) return value;
   return `"${value.replace(/[\\"\n\t\r]/g, c => encoded.get(c))}"`;

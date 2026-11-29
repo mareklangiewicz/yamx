@@ -82,22 +82,30 @@ function isPlain(text) {
     && !text.includes(': ') && !text.includes(' #') && !text.endsWith(':') && !text.endsWith(' ');
 }
 
-// The one character rule (#22): printable ASCII and LF, TAB and CR only in
-// records (which carry typed strings), and in B the code points from U+00A0 that
-// YAML 1.1 and 1.2 both read as one ordinary character. Those exclude C1
-// controls, U+2028 and U+2029 (1.1 line breaks), U+FEFF, U+FFFE, U+FFFF and
-// lone surrogates. The parser then admits them only inside double-quoted
-// scalars. Returns the index of the first unsupported character, or -1.
-export function unsupportedCharacter(text, records, profile = 'B') {
+// The one character rule (#22), by context:
+// - 'document': printable ASCII and LF, and in B the code points from U+00A0
+//   that YAML 1.1 and 1.2 both read as one ordinary character. Those exclude
+//   C1 controls, U+2028 and U+2029 (1.1 line breaks), U+FEFF, U+FFFE, U+FFFF
+//   and lone surrogates. The parser then admits them only inside
+//   double-quoted scalars.
+// - 'string': what a typed string may hold, the same plus TAB and CR.
+// - 'record': what a record may carry, the same plus any other well-formed
+//   character in B; the key, scalar and string checks judge those.
+// Returns the index of the first unsupported character, or -1.
+const contexts = new Set(['document', 'string', 'record']);
+export function unsupportedCharacter(text, context = 'document', profile = 'B') {
   checkProfile(profile);
+  if (!contexts.has(context)) throw new TypeError('unknown character context');
+  const controls = context !== 'document';
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (code === 10 || (code >= 32 && code <= 126) || ((code === 9 || code === 13) && records)) continue;
+    if (code === 10 || (code >= 32 && code <= 126) || ((code === 9 || code === 13) && controls)) continue;
 // @balanced-begin
     if (profile === 'B') {
       // A surrogate pair is one code point from U+10000, all of them accepted.
       if (code >= 0xd800 && code <= 0xdbff && /[\udc00-\udfff]/.test(text[i + 1] ?? '')) { i++; continue; }
-      if (code >= 0xa0 && code <= 0xfffd && !(code >= 0xd800 && code <= 0xdfff)
+      const lone = code >= 0xd800 && code <= 0xdfff;
+      if (context === 'record' ? code >= 0x80 && !lone : code >= 0xa0 && code <= 0xfffd && !lone
         && code !== 0x2028 && code !== 0x2029 && code !== 0xfeff) continue;
     }
 // @balanced-end
@@ -113,7 +121,7 @@ export function isScalar(text, profile = 'B') {
   checkProfile(profile);
   if (typeof text !== 'string' || !text || text.includes('\n')) return false;
   // UTF-8 only inside a B double-quoted scalar (#22).
-  if (profile === 'M' || text[0] !== '"' ? /[^\x20-\x7e]/.test(text) : unsupportedCharacter(text, false, profile) >= 0)
+  if (profile === 'M' || text[0] !== '"' ? /[^\x20-\x7e]/.test(text) : unsupportedCharacter(text, 'document', profile) >= 0)
     return false;
   if (profile === 'M') return /^"[^"\\]*"$/.test(text);
   return text[0] === '"' ? quotedEnd(text) === text.length : isPlain(text);
@@ -122,7 +130,7 @@ export function isScalar(text, profile = 'B') {
 function checkText(text, profile) {
   if (typeof text !== 'string') throw new TypeError('expected a string');
   if (!text) fail('E_EMPTY', 1, 'expected a collection');
-  const bad = unsupportedCharacter(text, false, profile);
+  const bad = unsupportedCharacter(text, 'document', profile);
   if (bad >= 0) fail('E_CHARACTER', lineAt(text, bad), 'unsupported character');
   if (!text.endsWith('\n')) fail('E_NEWLINE', lineAt(text, text.length), 'expected a final LF');
 }

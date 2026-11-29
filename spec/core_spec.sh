@@ -523,12 +523,12 @@ Describe 'Core parser and raw resolver (#24)'
     End
 
     Context 'UTF-8 records it cannot write'
-      # Records follow the document byte rule; the scalar and key checks then
-      # keep UTF-8 inside double quotes.
+      # Records carry any well-formed character; the scalar and key checks then
+      # keep UTF-8 inside double quotes and refuse what the core does.
       Parameters
         '1|scalar|a|caf\0303\0251' 'E_SCALAR line 2:'
         '1|scalar|caf\0303\0251|"x"' 'E_KEY line 2:'
-        '1|scalar|a|"\0302\0205"' 'E_CHARACTER line 2:'
+        '1|scalar|a|"\0302\0205"' 'E_SCALAR line 2:'
         '1|scalar|a|"\0303"' 'E_CHARACTER line 2:'
       End
       It "rejects the record <$1>"

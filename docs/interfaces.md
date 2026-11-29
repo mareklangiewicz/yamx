@@ -41,8 +41,10 @@ parse('version: 1.10\n', fromScalar).get('version'); // '1.10'
 `toScalar` also receives the profile, so a resolver can ask `isScalar(text,
 profile)` which scalars that profile accepts; standalone cores pass their one
 profile. A shell resolver sets the record kind through `yamx_kind`, preset to
-`scalar`, and may call `yamx_is_scalar(text)`. Its own names must not start
-with `_`, which the core reserves.
+`scalar`, and may call `yamx_is_scalar(text)` and `yamx_is_string(text)`,
+which says whether a string is in the typed range: the characters the core
+accepts plus LF, TAB and CR. Its own names must not start with `_`, which the
+core reserves.
 
 ## JavaScript
 
@@ -69,10 +71,13 @@ to B:
   double-quoted.
 - `isPlainKey(key)`: whether the key matches the plain rule, so generate
   writes it bare.
-- `unsupportedCharacter(text, records, profile)`: the index of the first
-  character the profile refuses, or -1. With `records` true it also admits
-  TAB and CR, which typed strings and records may hold. Documents, typed
-  strings and the CLIs' record readers all use this one rule.
+- `unsupportedCharacter(text, context, profile)`: the index of the first
+  character the profile refuses in that context, or -1. The context is
+  `'document'` (the default), `'string'`, which adds the TAB and CR a typed
+  string may hold, or `'record'`, which in B also admits every other
+  well-formed character, so that a record's key, scalar or string check can
+  judge it. Documents, typed strings and the CLIs' record readers all use
+  this one rule.
 
 ## Lua
 
@@ -116,6 +121,11 @@ depth SEP kind SEP key SEP value RS
   parent is the latest collection one level up; scalars have no children.
 - The value is the last field, so it may contain SEP. A typed `str` value may
   also hold TAB and CR.
+- Records carry any well-formed character, and each field's check judges it:
+  a character the core refuses is `E_KEY` in a key, `E_SCALAR` in a raw
+  scalar and `E_STRING` in a typed string. Malformed UTF-8 and control bytes
+  other than LF, TAB and CR are `E_CHARACTER`, and so is any non-ASCII byte
+  under M.
 - `--sep` takes TAB or one printable character that cannot occur in a depth,
   kind or plain key: not a space, letter, digit, `_`, `$`, `.`, `/` or `-`.
   The default is `|`, which `IFS='|' read -r depth kind key value` splits
@@ -180,7 +190,7 @@ breaks several rules, which one is reported is unspecified beyond the specs.
 | Code | Meaning |
 | --- | --- |
 | `E_EMPTY` | No collection, or an M mapping without entries |
-| `E_CHARACTER` | A byte the profile refuses: outside printable ASCII and LF, or in B outside the UTF-8 that double-quoted scalars may hold |
+| `E_CHARACTER` | A byte the profile refuses: in documents, outside printable ASCII and LF, or in B outside the UTF-8 that double-quoted scalars may hold; in records, malformed UTF-8 or a control other than LF, TAB and CR |
 | `E_NEWLINE` | Missing final LF |
 | `E_SYNTAX` | Unsupported syntax, layout or record |
 | `E_KEY` | Invalid or excluded key |

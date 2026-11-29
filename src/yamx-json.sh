@@ -80,9 +80,11 @@ function json__reject(code, message) {
 }
 function from_scalar(s) { return s }
 function to_scalar(kind, value,    digits) {
-  # The core's input check has judged the bytes of every string (#22).
-  if (kind == "str" || kind == "scalar") ;
-  else if (kind == "int") {
+  # Strings, and raw scalars exported as strings, hold the typed range (#22).
+  if (kind == "str" || kind == "scalar") {
+    if (!yamx_is_string(value))
+      return json__reject("E_STRING", "strings hold LF, TAB, CR and the characters the core accepts")
+  } else if (kind == "int") {
     if (value !~ /^(0|-?[1-9][0-9]*|-0)$/) return json__reject("E_VALUE", "expected a decimal integer")
     digits = substr(value, 1, 1) == "-" ? substr(value, 2) : value
     if (length(digits) > 16 || (length(digits) == 16 && (digits "") > "9007199254740991"))

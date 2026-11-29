@@ -295,6 +295,48 @@ Describe 'Typed resolver (#25)'
       End
     End
 
+    Context 'strings holding a character the core refuses (#22)'
+      # Records carry any well-formed character; whether a string may hold it
+      # is the typed writer's call, so it is E_STRING on the record's line.
+      Parameters
+        'NEL' '\0302\0205'
+        'a C1 control' '\0302\0233'
+        'U+2028' '\0342\0200\0250'
+        'a BOM' '\0357\0273\0277'
+        'U+FFFE' '\0357\0277\0276'
+      End
+      It "rejects a str record holding $1 with E_STRING"
+        Data printf '%b' '0|map||\n1|str|ok|x\n' "1|str|v|a$2\n"
+        When call typed generate
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_STRING line 3:'
+      End
+    End
+
+    It 'writes a str record holding U+00A0, the first character the core accepts, double-quoted (#22)'
+      Data printf '%b' '0|map||\n1|str|v|a\0302\0240\n'
+      When call typed generate
+      The status should be success
+      The output should eq "$(printf '%b' 'v: "a\0302\0240"')"
+    End
+
+    Context 'records no field can hold (#22)'
+      # Malformed UTF-8 and controls other than LF, TAB and CR are not text at
+      # all, so the record input check rejects them before any field check.
+      Parameters
+        'a truncated sequence' '\0303'
+        'ESC' '\033'
+      End
+      It "rejects a str record holding $1 with E_CHARACTER"
+        Data printf '%b' '0|map||\n1|str|ok|x\n' "1|str|v|a$2\n"
+        When call typed generate
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_CHARACTER line 3:'
+      End
+    End
+
     It 'keeps a TAB inside the last field of TAB-separated records, and writes it as \t (#22)'
       tab_string() {
         printf '0\tmap\t\t\n1\tstr\tv\ta\tb\n' | typed generate --sep "$(printf '\t')"

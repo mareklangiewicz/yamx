@@ -64,7 +64,7 @@ local function check_value(value, code, message)
   if value == nil then return nil, code, message end
   local kind = type(value)
   if kind == 'string' then
-    if yamx.unsupported_byte(value, true) then
+    if yamx.unsupported_byte(value, 'string') then
       return nil, 'E_STRING', 'record strings hold LF, TAB, CR and the characters the core accepts'
     end
   elseif kind == 'number' then
@@ -137,11 +137,11 @@ end
 -- core's generate then numbers nodes in preorder, which equals record lines.
 local function read_records(text)
   if text == '' then fail('E_EMPTY', 1, 'expected a collection') end
-  -- Records follow the document byte rule (#22); the terminator counts as
-  -- the LF it replaces, and under another terminator LF is value text. Each
-  -- C0 byte stands for itself in a pattern.
+  -- Records carry the record characters (#22); the terminator counts as the
+  -- LF it replaces, and under another terminator LF is value text. Each C0
+  -- byte stands for itself in a pattern.
   local checked = rs == '\n' and text or (text:gsub(rs, '\n'))
-  local bad = yamx.unsupported_byte(checked, true, profile)
+  local bad = yamx.unsupported_byte(checked, 'record', profile)
   if bad then
     local _, count = text:sub(1, bad - 1):gsub(rs, '')
     fail('E_CHARACTER', count + 1, 'unsupported byte')

@@ -70,9 +70,10 @@ function from_scalar(s) {
   return s
 }
 # Plain when it reads back as the same string, otherwise double-quoted with
-# UTF-8 raw and only the five escapes. The core checks the result again, and
-# its input check has already judged the bytes of every record.
+# UTF-8 raw and only the five escapes. The core checks the result again.
 function typed__write(s) {
+  if (!yamx_is_string(s))
+    return typed__reject("E_STRING", "strings hold LF, TAB, CR and the characters the core accepts")
   if (yamx_is_scalar(s) && typed__plainstring(s)) return s
   gsub(/[\\"]/, "\\\\&", s)
   # The backslash of \n, \t and \r goes in through \001 (no input byte), as

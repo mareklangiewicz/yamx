@@ -68,10 +68,26 @@ Describe 'Shell library (#24)'
       End
 
       It 'reads LF-terminated records in yamx_json by default'
-        Data printf '0|map||\n1|str|v|a\tb\n'
+        Data printf '%b' '0|map||\n1|str|v|a\tb\n'
         When call with_input json
         The status should be success
         The output should eq "$(printf '%s\n' '{' '  "v": "a\tb"' '}')"
+      End
+    End
+
+    Context 'strings yamx_json cannot export (#22)'
+      # JSON export takes the typed range, so a string or raw scalar holding
+      # a character the core refuses is E_STRING on its record line.
+      Parameters
+        str 'a\0302\0205'
+        scalar '"a\0342\0200\0250"'
+      End
+      It "rejects a $1 record holding a refused character with E_STRING"
+        Data printf '%b' '0|map||\n' "1|$1|v|$2\n"
+        When call with_input json
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_STRING line 2:'
       End
     End
 

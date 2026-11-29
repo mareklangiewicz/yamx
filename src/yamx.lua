@@ -113,32 +113,38 @@ end
 -- points from U+00A0 that YAML 1.1 and 1.2 both read as one ordinary
 -- character: no C1 controls, U+2028, U+2029, U+FEFF, U+FFFE or U+FFFF.
 -- Overlong forms, surrogates and code points above U+10FFFF are ill formed.
-local function utf8_length(text, at)
+local function tail(b, low, high) return b ~= nil and b >= (low or 128) and b <= (high or 191) end
+-- With any, every well-formed character counts, refused ones included.
+local function utf8_length(text, at, any)
   local b1, b2, b3, b4 = text:byte(at, at + 3)
-  local function tail(b, low, high) return b ~= nil and b >= (low or 128) and b <= (high or 191) end
   if b1 >= 194 and b1 <= 223 then
-    if tail(b2, b1 == 194 and 160 or 128) then return 2 end
+    if tail(b2, (b1 == 194 and not any) and 160 or 128) then return 2 end
   elseif b1 >= 224 and b1 <= 239 then
     if not (tail(b2, b1 == 224 and 160 or 128, b1 == 237 and 159 or 191) and tail(b3)) then return nil end
     local code = (b1 - 224) * 4096 + (b2 - 128) * 64 + (b3 - 128)
-    if code ~= 8232 and code ~= 8233 and code ~= 65279 and code < 65534 then return 3 end
+    if any or (code ~= 8232 and code ~= 8233 and code ~= 65279 and code < 65534) then return 3 end
   elseif b1 >= 240 and b1 <= 244 then
     if tail(b2, b1 == 240 and 144 or 128, b1 == 244 and 143 or 191) and tail(b3) and tail(b4) then return 4 end
   end
   return nil
 end
 -- @balanced-end
--- The one character rule (#22): printable ASCII and LF, TAB and CR only in
--- records (which carry typed strings), and in B the accepted UTF-8 characters,
--- which the parser then admits only inside double-quoted scalars. Returns
--- the byte index of the first unsupported byte, or nil.
-function M.unsupported_byte(text, records, profile)
+-- The one character rule (#22), by context, as in the JS core:
+-- 'document' is printable ASCII and LF, and in B the accepted UTF-8
+-- characters, which the parser then admits only inside double-quoted
+-- scalars; 'string' adds TAB and CR; 'record' also admits every other
+-- well-formed character in B, left to the key, scalar and string checks.
+-- Returns the byte index where the first unsupported character starts, or nil.
+local contexts = { document = '[^\10\32-\126]', string = '[^\9\10\13\32-\126]', record = '[^\9\10\13\32-\126]' }
+function M.unsupported_byte(text, context, profile)
   profile = check_profile(profile)
-  local class = records and '[^\9\10\13\32-\126]' or '[^\10\32-\126]'
+  context = context or 'document'
+  local class = contexts[context]
+  if not class then error('unknown character context', 2) end
   local at = text:find(class)
 -- @balanced-begin
   while at and profile == 'B' do
-    local size = utf8_length(text, at)
+    local size = utf8_length(text, at, context == 'record')
     if not size then break end
     at = text:find(class, at + size)
   end
@@ -158,7 +164,7 @@ function M.is_scalar(text, profile)
   -- UTF-8 only inside a B double-quoted scalar (#22).
   if profile == 'M' or text:sub(1, 1) ~= '"' then
     if text:find('[^\32-\126]') then return false end
-  elseif M.unsupported_byte(text, false, profile) then return false end
+  elseif M.unsupported_byte(text, 'document', profile) then return false end
   if profile == 'M' then return text:find('^"[^"\\]*"$') ~= nil end
   if text:sub(1, 1) == '"' then return quoted_end(text) == #text + 1 end
   return is_plain(text)
@@ -167,7 +173,7 @@ end
 local function check_text(text, profile)
   if type(text) ~= 'string' then error('expected a string', 3) end
   if #text == 0 then fail('E_EMPTY', 1, 'expected a collection') end
-  local bad = M.unsupported_byte(text, false, profile)
+  local bad = M.unsupported_byte(text, 'document', profile)
   if bad then fail('E_CHARACTER', line_at(text, bad), 'unsupported byte') end
   if text:sub(-1) ~= '\n' then
     local _, count = text:gsub('\n', '')

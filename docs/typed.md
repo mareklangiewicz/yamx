@@ -59,8 +59,9 @@ spelling `-0`, because YAML readers disagree on it.
 
 Error codes follow the cause. `E_RANGE` is a number that is not a safe
 integer, such as `1.5`, NaN or 2^53. `E_STRING` is a string holding a
-character the core refuses, or a control byte other than LF, TAB and CR.
-`E_VALUE` is anything that is not a typed value: another kind, or a
+character the core refuses, such as NEL or U+2028, or a control byte other
+than LF, TAB and CR. A record cannot carry such a control at all, so there
+it is `E_CHARACTER` ([records](interfaces.md#records)). `E_VALUE` is anything that is not a typed value: another kind, or a
 malformed record. The core then checks the written scalar for the profile
 (`E_SCALAR`): in [M](minimal.md), every string is quoted and only strings can
 be written.

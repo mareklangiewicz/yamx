@@ -136,14 +136,22 @@ test('isScalar admits accepted UTF-8 only inside a B double-quoted scalar (#22)'
   assert.equal(isScalar('"caf\u00e9"', 'M'), false);
 });
 
-test('unsupportedCharacter is the one character rule, for documents and records', () => {
-  assert.equal(unsupportedCharacter('a: "caf\u00e9 \u{1f600}"\n', false), -1);
-  assert.equal(unsupportedCharacter('a: "caf\u00e9"\n', false, 'M'), 7);
-  assert.equal(unsupportedCharacter('a\tb', false), 1);
-  assert.equal(unsupportedCharacter('a\tb', true), -1);
-  assert.equal(unsupportedCharacter('ab\ud800', false), 2);
-  assert.equal(unsupportedCharacter('ab\udc00\ud800', false), 2);
-  assert.throws(() => unsupportedCharacter('a', false, 'X'), TypeError);
+test('unsupportedCharacter is the one character rule, for documents, strings and records', () => {
+  assert.equal(unsupportedCharacter('a: "caf\u00e9 \u{1f600}"\n'), -1);
+  assert.equal(unsupportedCharacter('a: "caf\u00e9"\n', 'document', 'M'), 7);
+  assert.equal(unsupportedCharacter('a\tb'), 1);
+  assert.equal(unsupportedCharacter('a\tb\r', 'string'), -1);
+  assert.equal(unsupportedCharacter('ab\ud800'), 2);
+  assert.equal(unsupportedCharacter('ab\udc00\ud800'), 2);
+  // A record carries any well-formed character; the field checks judge it.
+  assert.equal(unsupportedCharacter('a\u0085\u2028\ufeff\ufffe', 'string'), 1);
+  assert.equal(unsupportedCharacter('a\u0085\u2028\ufeff\ufffe\t', 'record'), -1);
+  assert.equal(unsupportedCharacter('a\x1b', 'record'), 1);
+  assert.equal(unsupportedCharacter('a\x7f', 'record'), 1);
+  assert.equal(unsupportedCharacter('a\ud800', 'record'), 1);
+  assert.equal(unsupportedCharacter('a\u0085', 'record', 'M'), 1);
+  assert.throws(() => unsupportedCharacter('a', 'document', 'X'), TypeError);
+  assert.throws(() => unsupportedCharacter('a', true), TypeError);
 });
 
 test('parse rejects a lone surrogate, which only a JS string can hold, on its line', () => {

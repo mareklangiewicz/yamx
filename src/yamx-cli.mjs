@@ -45,7 +45,7 @@ const fail = (code, line, message) => { throw new YamxError(code, line, message)
 // What a typed record can hold; a user resolver's values are checked against it.
 function checkValue(value) {
   if (typeof value === 'string') {
-    if (unsupportedCharacter(value, true) >= 0)
+    if (unsupportedCharacter(value, 'string') >= 0)
       reject('E_STRING', 'record strings hold LF, TAB, CR and the characters the core accepts');
   } else if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) reject('E_RANGE', 'record integers are within +-(2^53-1)');
@@ -83,10 +83,10 @@ function leaf(kind, text, line, isRaw) {
 // core's generate then numbers nodes in preorder, which equals record lines.
 function readRecords(text, isRaw) {
   if (!text) fail('E_EMPTY', 1, 'expected a collection');
-  // Records follow the document character rule (#22); the terminator counts
-  // as the LF it replaces, and under another terminator LF is value text.
+  // Records carry the record characters (#22); the terminator counts as the
+  // LF it replaces, and under another terminator LF is value text.
   const lineAt = index => text.slice(0, index).split(rs).length;
-  const bad = unsupportedCharacter(rs === '\n' ? text : text.replaceAll(rs, '\n'), true, profile);
+  const bad = unsupportedCharacter(rs === '\n' ? text : text.replaceAll(rs, '\n'), 'record', profile);
   if (bad >= 0) fail('E_CHARACTER', lineAt(bad), 'unsupported character');
   if (!text.endsWith(rs)) fail('E_NEWLINE', lineAt(text.length), 'expected a final record terminator');
   const stack = [];

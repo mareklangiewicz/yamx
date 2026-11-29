@@ -115,12 +115,20 @@ for _, s in ipairs({ 'caf\195\169', '"\194\133"', '"\194\159"', '"\226\128\168"'
   assert(not yamx.is_scalar(s), s)
 end
 assert(not yamx.is_scalar('"caf\195\169"', 'M'))
--- unsupported_byte is the one character rule, for documents and records.
-assert(yamx.unsupported_byte('a: "caf\195\169 \240\159\152\128"\n', false) == nil)
-assert(yamx.unsupported_byte('a: "caf\195\169"\n', false, 'M') == 8)
-assert(yamx.unsupported_byte('a\tb', false) == 2 and yamx.unsupported_byte('a\tb', true) == nil)
-assert(yamx.unsupported_byte('ab\195\169\195', false) == 5)
-assert(not pcall(yamx.unsupported_byte, 'a', false, 'X'))
+-- unsupported_byte is the one character rule, for documents, strings and records.
+assert(yamx.unsupported_byte('a: "caf\195\169 \240\159\152\128"\n') == nil)
+assert(yamx.unsupported_byte('a: "caf\195\169"\n', 'document', 'M') == 8)
+assert(yamx.unsupported_byte('a\tb') == 2 and yamx.unsupported_byte('a\tb\r', 'string') == nil)
+assert(yamx.unsupported_byte('ab\195\169\195') == 5)
+-- A record carries any well-formed character; the field checks judge it.
+local refused = 'a\194\133\226\128\168\239\187\191\239\191\190'
+assert(yamx.unsupported_byte(refused, 'string') == 2)
+assert(yamx.unsupported_byte(refused .. '\t', 'record') == nil)
+assert(yamx.unsupported_byte('a\27', 'record') == 2 and yamx.unsupported_byte('a\127', 'record') == 2)
+assert(yamx.unsupported_byte('a\237\160\128', 'record') == 2 and yamx.unsupported_byte('a\195', 'record') == 2)
+assert(yamx.unsupported_byte('a\194\133', 'record', 'M') == 2)
+assert(not pcall(yamx.unsupported_byte, 'a', 'document', 'X'))
+assert(not pcall(yamx.unsupported_byte, 'a', true))
 assert(yamx.generate(map({ { 'a', '"caf\195\169"' } }), raw.to_scalar) == 'a: "caf\195\169"\n')
 fails('E_SCALAR', 2, 'a', yamx.generate, map({ { 'a', 'caf\195\169' } }), raw.to_scalar)
 fails('E_KEY', 2, nil, yamx.generate, map({ { 'caf\195\169', '"x"' } }), raw.to_scalar)
