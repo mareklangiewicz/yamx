@@ -20,8 +20,8 @@ yamx_json() (
     exit 2
   fi
   sep='|'
-  rs=$(printf '\nx')
-  rs=${rs%x}
+  rs='
+' # LF
   while [ "$#" -gt 1 ]; do
     case $1 in
       --sep) sep=$2 ;;

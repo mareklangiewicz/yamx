@@ -78,6 +78,10 @@ to B:
   well-formed character, so that a record's key, scalar or string check can
   judge it. Documents, typed strings and the CLIs' record readers all use
   this one rule.
+- `nodeLine(text, n)`: the input line of the nth node after the root, in
+  preorder from 1. Blank, space-only and comment lines hold no node, and
+  every other line holds one, so callers can report on a parsed node by its
+  line, as the CLI does for `E_RECORD`.
 
 ## Lua
 

@@ -39,8 +39,8 @@ yamx__main() (
   }
   profile=B
   sep='|'
-  rs=$(printf '\nx')
-  rs=${rs%x}
+  rs='
+' # LF
   resolver=
   while [ "$#" -gt 1 ]; do
     case $1 in

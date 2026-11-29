@@ -175,10 +175,7 @@ local function check_text(text, profile)
   if #text == 0 then fail('E_EMPTY', 1, 'expected a collection') end
   local bad = M.unsupported_byte(text, 'document', profile)
   if bad then fail('E_CHARACTER', line_at(text, bad), 'unsupported byte') end
-  if text:sub(-1) ~= '\n' then
-    local _, count = text:gsub('\n', '')
-    fail('E_NEWLINE', count + 1, 'expected a final LF')
-  end
+  if text:sub(-1) ~= '\n' then fail('E_NEWLINE', line_at(text, #text + 1), 'expected a final LF') end
 end
 -- @balanced-begin
 -- UTF-8 is only for double-quoted scalars; keys, plain scalars and comments
@@ -198,6 +195,22 @@ end
 local function ltrim(text)
   local first = text:find('[^ ]')
   return first and text:sub(first) or ''
+end
+-- Blank, space-only and comment lines hold no node, and every other line
+-- holds exactly one: the root has no line of its own.
+local function holds_node(body) return body ~= '' and body:sub(1, 1) ~= '#' end
+-- The input line of the nth node after the root, counted from 1 in preorder,
+-- for callers that report on nodes after parsing, such as the CLI's records.
+function M.node_line(text, n)
+  local line = 0
+  for raw in (text .. '\n'):gmatch('([^\n]*)\n') do
+    line = line + 1
+    if holds_node(ltrim(raw)) then
+      n = n - 1
+      if n == 0 then return line end
+    end
+  end
+  return line
 end
 
 -- @balanced-begin
@@ -283,8 +296,8 @@ local function parse_balanced(text, from_scalar)
     local body = ltrim(trimmed)
     -- Only a line with UTF-8 needs the checks of where it may appear (#22).
     local wide = body:find('[^\32-\126]') ~= nil
-    if wide and body:sub(1, 1) == '#' then check_ascii(body, line) end
-    if body ~= '' and body:sub(1, 1) ~= '#' then
+    if wide and not holds_node(body) then check_ascii(body, line) end
+    if holds_node(body) then
       local indent = #trimmed - #body
       if indent % 2 == 1 then fail('E_SYNTAX', line, 'expected two-space indentation') end
       local depth = indent / 2 + 1

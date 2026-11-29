@@ -194,6 +194,16 @@ function parseMinimal(text, fromScalar) {
 }
 
 // @minimal-end
+// Blank, space-only and comment lines hold no node, and every other line holds
+// exactly one: the root has no line of its own.
+const holdsNode = body => body !== '' && body[0] !== '#';
+// The input line of the nth node after the root, counted from 1 in preorder,
+// for callers that report on nodes after parsing, such as the CLI's records.
+export function nodeLine(text, n) {
+  const lines = text.split('\n');
+  for (let index = 0; index < lines.length; index++) if (holdsNode(lines[index].trim()) && !--n) return index + 1;
+  return lines.length;
+}
 // @balanced-begin
 // One pass over lines with a stack of open collections, one per depth.
 function parseBalanced(text, fromScalar) {
@@ -208,7 +218,7 @@ function parseBalanced(text, fromScalar) {
     const body = trimmed.trimStart();
     // Only a line with UTF-8 needs the checks of where it may appear.
     const wide = /[^\x20-\x7e]/.test(body);
-    if (!body || body[0] === '#') {
+    if (!holdsNode(body)) {
       if (wide) checkAscii(body, line);
       continue;
     }

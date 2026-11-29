@@ -36,8 +36,8 @@ done
 profile=B
 resolver=
 sep='|'
-rs=$(printf '\nx')
-rs=${rs%x}
+rs='
+' # LF
 while [ "$#" -gt 2 ]; do
   case $1 in
     --profile) profile=$2 ;;

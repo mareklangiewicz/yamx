@@ -310,6 +310,24 @@ RESOLVER
       The stderr should start with 'E_RECORD line 3:'
     End
 
+    It 'finds the input line of such a key in a sequence of mappings, past comments and blank lines'
+      # Each node after the root comes from one content line; the JS and Lua
+      # CLIs find the line from the node's preorder number.
+      Data
+        #|items:
+        #|  -
+        #|    # a comment
+        #|
+        #|    ok: 1
+        #|  -
+        #|    "a|b": 2
+      End
+      When call cli_input parse
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_RECORD line 7:'
+    End
+
     It 'writes the same key under another --sep'
       Data
         #|"a|b":

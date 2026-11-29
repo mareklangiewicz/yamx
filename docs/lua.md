@@ -54,7 +54,7 @@ excessive depth. Shared subtrees without cycles are allowed.
 
 `parse(text, from_scalar, profile)`, `validate(text, from_scalar, profile)`,
 `generate(value, to_scalar, profile)`, `is_scalar(text, profile)`,
-`is_key(key, profile)` and `is_plain_key(key)` match the
+`is_key(key, profile)`, `is_plain_key(key)` and `node_line(text, n)` match the
 [JS API](interfaces.md#javascript). `unsupported_byte(text, context, profile)`
 matches `unsupportedCharacter` but returns the 1-based byte index where the
 first refused character starts, or `nil`. `yamx.raw` is the

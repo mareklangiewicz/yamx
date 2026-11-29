@@ -13,7 +13,7 @@
 import { readFileSync, statSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { generate, isKey, parse, raw, reject, unsupportedCharacter, validate, YamxError } from './yamx.mjs';
+import { generate, isKey, nodeLine, parse, raw, reject, unsupportedCharacter, validate, YamxError } from './yamx.mjs';
 import * as typed from './yamx-typed.mjs';
 import { toJSON } from './yamx-json.mjs';
 
@@ -132,16 +132,6 @@ function readRecords(text, isRaw) {
   return stack[0];
 }
 
-// The input line of the nth node after the root: each comes from one
-// content line, in order (blank and comment lines hold no node).
-function nodeLine(text, n) {
-  const lines = text.split('\n');
-  for (let index = 0; index < lines.length; index++) {
-    const body = lines[index].trim();
-    if (body && body[0] !== '#' && !--n) return index + 1;
-  }
-  return lines.length;
-}
 // Parse results as records; values are what typed records hold. Only a
 // quoted key can hold the separator, which would split the record (#22).
 function writeRecords(root, isRaw, text) {

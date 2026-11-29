@@ -140,16 +140,14 @@ local function read_records(text)
   -- Records carry the record characters (#22); the terminator counts as the
   -- LF it replaces, and under another terminator LF is value text. Each C0
   -- byte stands for itself in a pattern.
+  local function record_line(index)
+    local _, count = text:sub(1, index - 1):gsub(rs, '')
+    return count + 1
+  end
   local checked = rs == '\n' and text or (text:gsub(rs, '\n'))
   local bad = yamx.unsupported_byte(checked, 'record', profile)
-  if bad then
-    local _, count = text:sub(1, bad - 1):gsub(rs, '')
-    fail('E_CHARACTER', count + 1, 'unsupported byte')
-  end
-  if text:sub(-1) ~= rs then
-    local _, count = text:gsub(rs, '')
-    fail('E_NEWLINE', count + 1, 'expected a final record terminator')
-  end
+  if bad then fail('E_CHARACTER', record_line(bad), 'unsupported byte') end
+  if text:sub(-1) ~= rs then fail('E_NEWLINE', record_line(#text + 1), 'expected a final record terminator') end
   local stack, seen, top, line, start = {}, {}, -1, 0, 1
   while start <= #text do
     local finish = text:find(rs, start, true)
@@ -195,20 +193,6 @@ local function read_records(text)
   return stack[0]
 end
 
--- The input line of the nth node after the root: each comes from one
--- content line, in order (blank and comment lines hold no node).
-local function node_line(text, n)
-  local line = 0
-  for raw in (text .. '\n'):gmatch('([^\n]*)\n') do
-    line = line + 1
-    local first = raw:match('^ *(.)')
-    if first and first ~= '#' then
-      n = n - 1
-      if n == 0 then return line end
-    end
-  end
-  return line
-end
 -- Parse results as records; values are what typed records hold. Only a
 -- quoted key can hold the separator, which would split the record (#22).
 local function write_records(root, source)
@@ -216,7 +200,7 @@ local function write_records(root, source)
   local count = 0
   local function visit(node, depth, key)
     if depth > 0 and key:find(sep, 1, true) then
-      fail('E_RECORD', node_line(source, count), 'a key holds the --sep byte; choose another --sep')
+      fail('E_RECORD', yamx.node_line(source, count), 'a key holds the --sep byte; choose another --sep')
     end
     count = count + 1
     local kind = yamx.kind(node)
