@@ -5,9 +5,11 @@
 // 109-131 s; slow runners took 1.7-2 times as long on the same code, up to
 // about 225 s for that target and 377 s for the run (runs 46266369519 and
 // 46275319833). The benchmark budgets leave about 1.6 times those slow highs;
-// GitHub allows a job six hours, so headroom costs nothing.
+// GitHub allows a job six hours, so headroom costs nothing. Mutation runs
+// used up to 219.1 s of the old 300 s budget on a normal runner (run
+// 46278408669), so it becomes 450 s.
 export const deepBudget = {
-  mutationRunMs: 300_000,
+  mutationRunMs: 450_000,
   benchmarkRunMs: 600_000,
   // Each target of a benchmark run (a shell, Node or a Lua).
   benchmarkTargetMs: 360_000,

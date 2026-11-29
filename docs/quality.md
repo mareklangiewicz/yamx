@@ -252,8 +252,8 @@ The deep checks are six named steps in `scripts/container-check.sh`: one
 mutation step per shell, one for the JS mutants, and the two benchmark runs.
 CI runs each step as its own job of the `deep` matrix, in parallel; `--deep`
 without a step runs them all, one at a time. Each step has a whole-run budget
-in `scripts/deep-budget.mjs` (five minutes per mutation run and ten per
-benchmark run, plus a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
+in `scripts/deep-budget.mjs` (seven and a half minutes per mutation run and
+ten per benchmark run, plus a setup allowance), and `test/deep-budget.test.mjs` checks that the matrix
 lists exactly the script's steps and that each fits the job's
 `timeout-minutes`. An exceeded budget fails its step with its name instead of
 as a CI timeout; `--deep STEP` reruns one step locally. Each run prints how
