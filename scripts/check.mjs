@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,15 +50,6 @@ try {
       run(`Shared specification: ${shell}`, shellspec, spec, { YAMX_IMPL: 'shell', YAMX_SHELL: shell });
       for (const profile of ['M', 'B'])
         run(`Standalone ${profile}: ${shell}`, process.execPath, ['scripts/check-distribution.mjs', '--profile', profile, '--shell', shell]);
-    }
-    // mawk differs from gawk, the usual host awk; BusyBox awk runs in the
-    // Alpine gate, which has no mawk.
-    if (!alpine) {
-      const shim = join(temporary, 'mawk-shim');
-      mkdirSync(shim);
-      writeFileSync(join(shim, 'awk'), '#!/bin/sh\nexec mawk "$@"\n', { mode: 0o755 });
-      run('Shared specification: dash with mawk', shellspec, spec,
-        { YAMX_IMPL: 'shell', YAMX_SHELL: 'dash', PATH: `${shim}:${env.PATH}` });
     }
     const luaFiles = ['yamx', 'yamx-typed', 'yamx-json', 'yamx-cli'].map(name => `'src/${name}.lua'`).join(', ');
     for (const lua of ['lua5.1', 'luajit', 'lua5.4']) {

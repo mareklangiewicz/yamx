@@ -1,12 +1,14 @@
 Describe 'Shell library (#24)'
   # Library behavior with no JS or Lua counterpart: separators, standard
-  # input, resolver files and the caller's environment. The CLIs share the
+  # input, resolver functions and the caller's environment. The CLIs share the
   # record checks (spec/cli_spec.sh).
   Skip if 'the shell library only' not_shell
   Skip if 'YAM(B) examples' without_b
 
   # yamx OPERATION ARGS...: the library function in the shell under test.
   yamx() { library 'operation=$1 && shift && "yamx_$operation" "$@"' "$@"; }
+  # yamx_with FILE OPERATION ARGS...: the same, with FILE's functions sourced.
+  yamx_with() { library '. "$1" && operation=$2 && shift 2 && "yamx_$operation" "$@"' "$@"; }
   # The rest of the arguments go before FILE; standard input is the input.
   with_input() {
     input="$SHELLSPEC_TMPBASE/library input with 'quote' \$(exit 9)"
@@ -42,7 +44,7 @@ Describe 'Shell library (#24)'
       It 'parses with --rs, and yamx_json exports the records under the same --rs'
         rs_json() {
           printf '%s\n' 'v: "a\nb"' '"k|x": 1' | yamx parse --sep "$(printf '\t')" --rs "$(rs_byte)" \
-            --resolver "${YAMX_DIR:-src}/yamx-typed.awk" - > "$SHELLSPEC_TMPBASE/rs-records" &&
+            --resolver typed - > "$SHELLSPEC_TMPBASE/rs-records" &&
             yamx json --sep "$(printf '\t')" --rs "$(rs_byte)" "$SHELLSPEC_TMPBASE/rs-records"
         }
         When call rs_json
@@ -54,7 +56,7 @@ Describe 'Shell library (#24)'
         Data
           #|v: "a\nb"
         End
-        When call with_input parse --resolver "${YAMX_DIR:-src}/yamx-typed.awk"
+        When call with_input parse --resolver typed
         The status should eq 1
         The output should be blank
         The stderr should start with 'E_RECORD line 1:'
@@ -131,7 +133,8 @@ Describe 'Shell library (#24)'
       Parameters
         'parse --profile X' 'unknown profile'
         'generate' 'generate requires --resolver'
-        'parse --resolver ./missing.awk' 'E_IO'
+        'parse --resolver missing' 'unknown resolver'
+        'parse --resolver a-b' 'unknown resolver'
         'parse extra' 'usage'
       End
       It "for <$1>"
@@ -150,29 +153,44 @@ Describe 'Shell library (#24)'
     End
   End
 
-  Describe 'resolver files'
-    # A user resolver is a few lines of awk defining both hooks.
+  Describe 'resolver functions (ADR 0001)'
+    # A resolver NAME is two shell functions, NAME_from_scalar SCALAR and
+    # NAME_to_scalar KIND VALUE, called in the library's shell. Each sets
+    # yamx_value (from_scalar may also set yamx_kind, preset to scalar), or
+    # rejects by setting yamx_code and yamx_message and returning 1.
     resolver() {
-      cat > "$SHELLSPEC_TMPBASE/flags.awk" <<'EOF'
-function from_scalar(s) {
-  if (s == "yes" || s == "no") yamx_kind = "flag"
-  else if (s == "NO") { yamx_code = "E_SPELLING"; yamx_message = "write no" }
-  return s
+      cat > "$SHELLSPEC_TMPBASE/flags.sh" <<'EOF'
+flags_from_scalar() {
+  case $1 in
+    yes | no) yamx_kind=flag ;;
+    NO) yamx_code=E_SPELLING yamx_message='write no'; return 1 ;;
+  esac
+  yamx_value=$1
 }
-function to_scalar(kind, value) {
-  if (kind == "flag") return value == "yes" ? "yes" : "no"
-  return value
+flags_to_scalar() {
+  case $1:$2 in
+    flag:yes) yamx_value=yes ;;
+    flag:*) yamx_value=no ;;
+    *) yamx_value=$2 ;;
+  esac
 }
 EOF
     }
     BeforeEach resolver
+    flags() {
+      input="$SHELLSPEC_TMPBASE/flags input"
+      cat > "$input"
+      operation=$1
+      shift
+      yamx_with "$SHELLSPEC_TMPBASE/flags.sh" "$operation" "$@" "$input"
+    }
 
     It 'sets record kinds through from_scalar'
       Data
         #|a: yes
         #|b: "x"
       End
-      When call with_input parse --resolver "$SHELLSPEC_TMPBASE/flags.awk"
+      When call flags parse --resolver flags
       The status should be success
       The output should eq "$(printf '%s\n' '0|map||' '1|flag|a|yes' '1|scalar|b|"x"')"
     End
@@ -183,7 +201,7 @@ EOF
         #|# comment
         #|b: NO
       End
-      When call with_input validate --resolver "$SHELLSPEC_TMPBASE/flags.awk"
+      When call flags validate --resolver flags
       The status should eq 1
       The stderr should eq 'E_SPELLING line 3: write no (at b)'
     End
@@ -198,7 +216,7 @@ EOF
         #|    -
         #|      flag: NO
       End
-      When call with_input parse --resolver "$SHELLSPEC_TMPBASE/flags.awk"
+      When call flags parse --resolver flags
       The status should eq 1
       The output should be blank
       The stderr should eq 'E_SPELLING line 7: write no (at items[1][1].flag)'
@@ -206,26 +224,47 @@ EOF
 
     It 'writes through to_scalar, still checking every scalar'
       Data printf '%s\n' '0|map||' '1|flag|a|anything' '1|scalar|b|a: b'
-      When call with_input generate --resolver "$SHELLSPEC_TMPBASE/flags.awk"
+      When call flags generate --resolver flags
       The status should eq 1
       The output should be blank
       The stderr should start with 'E_SCALAR line 3:'
+    End
+
+    It 'treats a hook that fails without a code as a resolver failure, exit 2'
+      broken() {
+        printf 'a: x\n' > "$SHELLSPEC_TMPBASE/broken input"
+        library 'broken_from_scalar() { return 3; }; broken_to_scalar() { :; }; yamx_parse --resolver broken "$1"' \
+          "$SHELLSPEC_TMPBASE/broken input"
+      }
+      When call broken
+      The status should eq 2
+      The output should be blank
+      The stderr should start with 'E_IO:'
+    End
+
+    It 'refuses a NAME whose functions are not both defined, as a usage error'
+      Data 'a: x'
+      When call with_input parse --resolver flags
+      The status should eq 2
+      The output should be blank
+      The stderr should include 'unknown resolver'
     End
 
     Context 'UTF-8 a resolver writes (#22)'
       # to_scalar can write bytes that never passed the input check, so the
       # scalar check applies the character rule itself.
       utf8_resolver() {
-        cat > "$SHELLSPEC_TMPBASE/utf8.awk" <<'EOF'
-function from_scalar(s) { return s }
-function to_scalar(kind, value) {
-  if (kind == "cafe") return "\"caf\303\251\""
-  if (kind == "nel") return "\"\302\205\""
-  if (kind == "bom") return "\"\357\273\277\""
-  if (kind == "cut") return "\"\303\""
-  if (kind == "surrogate") return "\"\355\240\200\""
-  if (kind == "plain") return "caf\303\251"
-  return value
+        cat > "$SHELLSPEC_TMPBASE/utf8.sh" <<'EOF'
+utf8_from_scalar() { yamx_value=$1; }
+utf8_to_scalar() {
+  case $1 in
+    cafe) yamx_value=$(printf '"caf\303\251"') ;;
+    nel) yamx_value=$(printf '"\302\205"') ;;
+    bom) yamx_value=$(printf '"\357\273\277"') ;;
+    surrogate) yamx_value=$(printf '"\355\240\200"') ;;
+    plain) yamx_value=$(printf 'caf\303\251') ;;
+    *) yamx_value=$2 ;;
+  esac
 }
 EOF
       }
@@ -234,13 +273,15 @@ EOF
         cafe 0 ''
         nel 1 'E_SCALAR line 2:'
         bom 1 'E_SCALAR line 2:'
-        cut 1 'E_SCALAR line 2:'
         surrogate 1 'E_SCALAR line 2:'
         plain 1 'E_SCALAR line 2:'
       End
       It "checks the $1 scalar"
-        Data printf '%s\n' '0|seq||' "1|$1||x"
-        When call with_input generate --resolver "$SHELLSPEC_TMPBASE/utf8.awk"
+        utf8() {
+          printf '%s\n' '0|seq||' "1|$1||x" > "$SHELLSPEC_TMPBASE/utf8 records"
+          yamx_with "$SHELLSPEC_TMPBASE/utf8.sh" generate --resolver utf8 "$SHELLSPEC_TMPBASE/utf8 records"
+        }
+        When call utf8 "$1"
         The status should eq "$2"
         if [ "$2" = 0 ]; then
           The output should eq "$(printf '%b' '- "caf\0303\0251"')"
@@ -251,14 +292,17 @@ EOF
       End
     End
 
-    It 'loads a relative resolver path from the caller directory'
-      relative() (
-        library=$(cd "${YAMX_DIR:-src}" && pwd)/yamx.sh
-        cd "$SHELLSPEC_TMPBASE" && printf 'a: yes\n' | "${YAMX_SHELL:-sh}" -c '. "$1" && yamx_parse --resolver flags.awk -' sh "$library"
-      )
-      When call relative
-      The status should be success
-      The output should eq "$(printf '%s\n' '0|map||' '1|flag|a|yes')"
+    It 'checks a written scalar holding a truncated sequence'
+      Skip if 'zsh checks UTF-8 structure only partly (ADR 0001)' zsh_utf8_gap
+      cut() {
+        printf '%s\n' '0|seq||' '1|cut||x' > "$SHELLSPEC_TMPBASE/cut records"
+        library 'cut_from_scalar() { :; }; cut_to_scalar() { yamx_value=$(printf "\"\\303\""); }
+          yamx_generate --resolver cut "$1"' "$SHELLSPEC_TMPBASE/cut records"
+      }
+      When call cut
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_SCALAR line 2:'
     End
   End
 

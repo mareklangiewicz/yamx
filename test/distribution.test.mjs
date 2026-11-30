@@ -25,8 +25,8 @@ test('assembly is deterministic and the gate rejects stale distributed code', ()
     assert.match(stale.stderr, /Stale distribution/);
     assert.equal(run().status, 0);
     assert.equal(run('--check').status, 0);
-    const awk = join(directory, 'src/yamx-typed.awk');
-    writeFileSync(awk, readFileSync(awk, 'utf8') + '\n# maintained add-on edit\n');
+    const addOn = join(directory, 'src/yamx-typed.sh');
+    writeFileSync(addOn, readFileSync(addOn, 'utf8') + '\n# maintained add-on edit\n');
     assert.notEqual(run('--check').status, 0);
     assert.equal(run().status, 0);
     assert.equal(run('--check').status, 0);

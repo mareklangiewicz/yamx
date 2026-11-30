@@ -24,8 +24,8 @@ const luaExample = body => `cat > example.lua <<'EOF'\npackage.path = './?.lua;'
 // core alone gives the untyped view, where a scalar keeps its quotes.
 const examples = {
   'shell-core': [`${configFile}\n. ./yamx.sh\nyamx_validate config.yaml\nyamx_parse config.yaml`, '0|map||\n1|scalar|name|"yamx"\n'],
-  'shell-typed': [`${configFile}\n. ./yamx.sh\nyamx_parse --resolver ./yamx-typed.awk config.yaml`, '0|map||\n1|str|name|yamx\n'],
-  'shell-json': [`${configFile}\n. ./yamx.sh\n. ./yamx-json.sh\nyamx_parse --resolver ./yamx-typed.awk config.yaml > records\nyamx_json records`, exampleOutput],
+  'shell-typed': [`${configFile}\n. ./yamx.sh\n. ./yamx-typed.sh\nyamx_parse --resolver typed config.yaml`, '0|map||\n1|str|name|yamx\n'],
+  'shell-json': [`${configFile}\n. ./yamx.sh\n. ./yamx-typed.sh\n. ./yamx-json.sh\nyamx_parse --resolver typed config.yaml > records\nyamx_json records`, exampleOutput],
   'shell-cli': [`${configFile}\nsh yamx-cli.sh validate config.yaml\nsh yamx-cli.sh --resolver typed json config.yaml`, exampleOutput],
   'js-core': [jsExample(`import { parse } from './yamx.mjs';\nconsole.log(parse(${jsDocument}).get('name')); // throws YamxError on invalid input`), '"yamx"\n'],
   'js-typed': [jsExample(`import { parse } from './yamx.mjs';\nimport { fromScalar } from './yamx-typed.mjs';\nconsole.log(parse(${jsDocument}, fromScalar).get('name'));`), 'yamx\n'],

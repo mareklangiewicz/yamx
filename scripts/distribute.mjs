@@ -14,7 +14,7 @@ import { profileFolders } from './usage-paths.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const cores = ['yamx.sh', 'yamx.mjs', 'yamx.lua'];
-export const addOns = ['yamx-typed.awk', 'yamx-typed.mjs', 'yamx-typed.lua', 'yamx-json.sh', 'yamx-json.mjs', 'yamx-json.lua'];
+export const addOns = ['yamx-typed.sh', 'yamx-typed.mjs', 'yamx-typed.lua', 'yamx-json.sh', 'yamx-json.mjs', 'yamx-json.lua'];
 export const clis = ['yamx-cli.sh', 'yamx-cli.mjs', 'yamx-cli.lua'];
 export const files = [...cores, ...addOns, ...clis];
 

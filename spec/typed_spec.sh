@@ -325,7 +325,6 @@ Describe 'Typed resolver (#25)'
       # Malformed UTF-8 and controls other than LF, TAB and CR are not text at
       # all, so the record input check rejects them before any field check.
       Parameters
-        'a truncated sequence' '\0303'
         'an encoded surrogate' '\0355\0240\0200'
         'ESC' '\033'
       End
@@ -336,6 +335,15 @@ Describe 'Typed resolver (#25)'
         The output should be blank
         The stderr should start with 'E_CHARACTER line 3:'
       End
+    End
+
+    It 'rejects a str record holding a truncated sequence with E_CHARACTER'
+      Skip if 'zsh checks UTF-8 structure only partly (ADR 0001)' zsh_utf8_gap
+      Data printf '%b' '0|map||\n1|str|ok|x\n' '1|str|v|a\0303\n'
+      When call typed generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_CHARACTER line 3:'
     End
 
     It 'keeps a TAB inside the last field of TAB-separated records, and writes it as \t (#22)'

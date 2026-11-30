@@ -132,11 +132,14 @@ return {
 }
 RESOLVER
             echo "$SHELLSPEC_TMPBASE/versions.lua" ;;
-          *) cat > "$SHELLSPEC_TMPBASE/versions.awk" <<'RESOLVER'
-function from_scalar(s) { yamx_kind = "str"; return s == "yes" ? "YES" : s }
-function to_scalar(kind, value) { return value }
+          *) cat > "$SHELLSPEC_TMPBASE/versions.sh" <<'RESOLVER'
+from_scalar() {
+  yamx_kind=str
+  case $1 in yes) yamx_value=YES ;; *) yamx_value=$1 ;; esac
+}
+to_scalar() { yamx_value=$2; }
 RESOLVER
-            echo "$SHELLSPEC_TMPBASE/versions.awk" ;;
+            echo "$SHELLSPEC_TMPBASE/versions.sh" ;;
         esac
       }
 
@@ -161,7 +164,7 @@ RESOLVER
               > "$SHELLSPEC_TMPBASE/broken.mjs" && echo "$SHELLSPEC_TMPBASE/broken.mjs" ;;
             lua) printf 'return { from_scalar = function() error("boom") end, to_scalar = tostring }\n' \
               > "$SHELLSPEC_TMPBASE/broken.lua" && echo "$SHELLSPEC_TMPBASE/broken.lua" ;;
-            *) printf 'function from_scalar(s) {\n' > "$SHELLSPEC_TMPBASE/broken.awk" && echo "$SHELLSPEC_TMPBASE/broken.awk" ;;
+            *) printf 'from_scalar() {\n' > "$SHELLSPEC_TMPBASE/broken.sh" && echo "$SHELLSPEC_TMPBASE/broken.sh" ;;
           esac
         }
         Data 'a: x'

@@ -46,5 +46,5 @@ case "${1:-}" in
   *) printf 'usage: sh scripts/portability.sh [--deep [STEP]]\n' >&2; exit 2 ;;
 esac
 YAMX_GATE=alpine sh scripts/check.sh
-# BusyBox ash + BusyBox od/awk/sort are an additional required environment.
+# BusyBox ash is an additional required shell.
 YAMX_IMPL=shell YAMX_SHELL=/bin/ash "$SHELLSPEC" --format progress --skip-message quiet spec

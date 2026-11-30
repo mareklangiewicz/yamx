@@ -164,7 +164,7 @@ test('lineOffset finds where a one-based line starts', () => {
 test('the copy guide lists each language’s four usage paths with their whole size', () => {
   const data = siteData(root, { commit, dirty: false });
   const html = renderSections(content, data).copy;
-  const order = { shell: ['yamx.sh', 'yamx-typed.awk', 'yamx-json.sh', 'yamx-cli.sh'],
+  const order = { shell: ['yamx.sh', 'yamx-typed.sh', 'yamx-json.sh', 'yamx-cli.sh'],
     js: ['yamx.mjs', 'yamx-typed.mjs', 'yamx-json.mjs', 'yamx-cli.mjs'],
     lua: ['yamx.lua', 'yamx-typed.lua', 'yamx-json.lua', 'yamx-cli.lua'] };
   for (const [profile, folder] of [['M', 'minimal'], ['B', 'balanced']]) for (const [language, files] of Object.entries(order)) {

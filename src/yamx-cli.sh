@@ -9,7 +9,8 @@
 #   int, bool and null records.
 # - validate with a resolver also resolves every scalar.
 # - generate reads records; json reads a document. Both require --resolver.
-# A PATH (any value containing /) is an awk resolver file (see yamx.sh).
+# A PATH (any value containing /) is a shell file defining the functions
+# from_scalar and to_scalar (see yamx.sh).
 # Exit status: 0 success, 1 invalid data, 2 usage or I/O error.
 LC_ALL=C
 export LC_ALL
@@ -19,17 +20,22 @@ usage() {
   [ -z "$1" ] || printf '%s\n' "$1" >&2
   exit 2
 }
+io_error() {
+  printf 'E_IO: %s\n' "$1" >&2
+  exit 2
+}
 # The library files sit beside this one, independent of the caller's cwd.
 case $0 in */*) directory=${0%/*} ;; *) directory=. ;; esac
-for library in yamx.sh yamx-json.sh; do
+for library in yamx.sh yamx-typed.sh yamx-json.sh; do
   if [ ! -f "$directory/$library" ] || [ ! -r "$directory/$library" ]; then
-    printf 'E_IO: expected %s beside yamx-cli.sh\n' "$library" >&2
-    exit 2
+    io_error "expected $library beside yamx-cli.sh"
   fi
 done
-# Both are linted as files of their own; the path is known only at run time.
+# Each is linted as a file of its own; the path is known only at run time.
 # shellcheck source=/dev/null
 . "$directory/yamx.sh"
+# shellcheck source=/dev/null
+. "$directory/yamx-typed.sh"
 # shellcheck source=/dev/null
 . "$directory/yamx-json.sh"
 
@@ -57,28 +63,30 @@ yamx__sep "$sep" || usage 'unsupported separator'
 yamx__rs "$rs" || usage 'unsupported record terminator'
 case $operation in generate|json) [ -n "$resolver" ] || usage "$operation requires --resolver" ;; esac
 case $resolver in
-  ''|raw|*/*) ;;
-  typed) resolver=$directory/yamx-typed.awk ;;
+  ''|raw|typed) ;;
+  */*)
+    if [ ! -f "$resolver" ] || [ ! -r "$resolver" ]; then io_error 'expected a readable resolver file'; fi
+    # A file that cannot even be sourced would end this shell; try it in a
+    # subshell first.
+    case $resolver in /*) ;; *) resolver=./$resolver ;; esac
+    # shellcheck source=/dev/null
+    (. "$resolver") > /dev/null 2>&1 || io_error 'cannot load the resolver file'
+    # shellcheck source=/dev/null
+    . "$resolver"
+    if ! command -v from_scalar > /dev/null 2>&1 || ! command -v to_scalar > /dev/null 2>&1; then
+      io_error 'the resolver file must define from_scalar and to_scalar'
+    fi
+    # The file's hooks under a resolver NAME.
+    yamx_cli_from_scalar() { from_scalar "$@"; }
+    yamx_cli_to_scalar() { to_scalar "$@"; }
+    resolver=yamx_cli ;;
   *) usage "unknown resolver: $resolver" ;;
 esac
-if [ "$operation" != json ]; then
+if [ "$operation" = json ]; then
+  yamx__json_document --profile "$profile" --resolver "$resolver" "$file"
+elif [ -n "$resolver" ]; then
   # No unquoted expansions: native zsh does not split words.
-  if [ -n "$resolver" ]; then
-    yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" --resolver "$resolver" "$file"
-  else
-    yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" "$file"
-  fi
-  exit
+  yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" --resolver "$resolver" "$file"
+else
+  yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" "$file"
 fi
-# json: parse with the resolver, then export the records; stdout stays empty
-# unless both succeed. The records are private, so they use TAB and \036,
-# which no key and no value can hold: like the JS and Lua json, this never
-# meets a transport limit (#22).
-umask 077
-workspace=$(yamx__workspace) || { printf 'E_IO: cannot create temporary directory\n' >&2; exit 2; }
-trap 'rm -rf "$workspace"' 0
-trap 'exit 2' HUP INT TERM PIPE
-tab=$(printf '\t')
-rs=$(printf '\036')
-yamx_parse --profile "$profile" --sep "$tab" --rs "$rs" --resolver "$resolver" "$file" > "$workspace/records" || exit
-yamx_json --sep "$tab" --rs "$rs" "$workspace/records"

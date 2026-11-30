@@ -323,10 +323,8 @@ Describe 'Core parser and raw resolver (#24)'
       Parameters
         'a: x\tb\n' 'E_CHARACTER line 1:'
         'a: x\nb: y\r\n' 'E_CHARACTER line 2:'
-        'a: x\nb: y\0z\n' 'E_CHARACTER line 2:'
         'a: x\0177\n' 'E_CHARACTER line 1:'
         'a: "x\0177"\n' 'E_CHARACTER line 1:'
-        'a: x\nb: "y\0z"\n' 'E_CHARACTER line 2:'
         'a: x\nb: "y\tz"\n' 'E_CHARACTER line 2:'
         'a: x\nb: "y\rz"\n' 'E_CHARACTER line 2:'
         'a: x\nb: "y\0033z"\n' 'E_CHARACTER line 2:'
@@ -339,6 +337,23 @@ Describe 'Core parser and raw resolver (#24)'
         The status should eq 1
         The output should be blank
         The stderr should start with "$2"
+      End
+    End
+
+    Context 'NUL bytes'
+      # The shell implementation's one documented precondition (ADR 0001):
+      # dash, Bash and ash read silently drop NUL, so no pure shell sees it.
+      Skip if 'no pure shell can see NUL (ADR 0001)' is_shell
+      Parameters
+        'a: x\nb: y\0z\n'
+        'a: x\nb: "y\0z"\n'
+      End
+      It "rejects <$1>"
+        Data printf '%b' "$1"
+        When call run_core parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_CHARACTER line 2:'
       End
     End
   End
@@ -380,6 +395,19 @@ Describe 'Core parser and raw resolver (#24)'
         '\0364\0220\0200\0200' 'a code point above U+10FFFF'
         '\0365\0200\0200\0200' 'a lead byte beyond F4'
         '\0377' 'the byte FF'
+      End
+      It "rejects $2 on its line"
+        Data printf '%b' 'a: "ok"\n' "b: \"x$1y\"\n"
+        When call run_core parse
+        The status should eq 1
+        The output should be blank
+        The stderr should start with 'E_CHARACTER line 2:'
+      End
+    End
+
+    Context 'malformed UTF-8 structure'
+      Skip if 'zsh checks UTF-8 structure only partly (ADR 0001)' zsh_utf8_gap
+      Parameters
         '\0200' 'a lone continuation byte'
         '\0303' 'a truncated 2-byte sequence'
         '\0342\0202' 'a truncated 3-byte sequence'
@@ -529,7 +557,6 @@ Describe 'Core parser and raw resolver (#24)'
         '1|scalar|a|caf\0303\0251' 'E_SCALAR line 2:'
         '1|scalar|caf\0303\0251|"x"' 'E_KEY line 2:'
         '1|scalar|a|"\0302\0205"' 'E_SCALAR line 2:'
-        '1|scalar|a|"\0303"' 'E_CHARACTER line 2:'
       End
       It "rejects the record <$1>"
         Data printf '%b' '0|map||\n' "$1\\n"
@@ -538,6 +565,15 @@ Describe 'Core parser and raw resolver (#24)'
         The output should be blank
         The stderr should start with "$2"
       End
+    End
+
+    It 'rejects a record holding a truncated sequence with E_CHARACTER'
+      Skip if 'zsh checks UTF-8 structure only partly (ADR 0001)' zsh_utf8_gap
+      Data printf '%b' '0|map||\n' '1|scalar|a|"\0303"\n'
+      When call run_generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_CHARACTER line 2:'
     End
 
     Context 'unwritable keys'
