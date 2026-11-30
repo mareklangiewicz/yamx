@@ -3,9 +3,11 @@
 // and space runs, dense UTF-8 (#30) and late failures, for validate, parse,
 // generate and json in every target, run through the CLIs. Each workload is
 // a 15 s hang guard; timing alone is not a complexity proof (docs/quality.md).
-//   node scripts/benchmark.mjs [--full] [--distribution]
+//   node scripts/benchmark.mjs [--full] [--distribution] [--only TARGET[,TARGET...]]
 // --distribution measures the standalone CLIs of each profile, each copied
 // alone outside the checkout, and marks their lines `distribution: true`.
+// --only keeps the named targets (dash, node, lua5.4, ...), for focused
+// re-measurement.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +21,12 @@ const directory = mkdtempSync(join(tmpdir(), 'yamx-benchmark-'));
 const input = join(directory, 'input');
 const full = process.argv.includes('--full');
 const distribution = process.argv.includes('--distribution');
+// The pure-shell core (ADR 0001) runs 5-50 times slower than the JS and Lua
+// ones on structure, so the shells get a quarter of the sizes, with the same
+// 4x steps.
 const sizes = full ? [250, 1000, 4000] : [100, 400, 1600];
+const shellSizes = full ? [64, 256, 1024] : [25, 100, 400];
+const onlyTargets = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
 const isolated = distribution ? { M: isolate(root, 'M'), B: isolate(root, 'B') } : null;
 const cli = (profile, language) => isolated ? join(isolated[profile].directory, `${language}-cli`) : join(root, 'src');
 // Shapes named typed-* run with the typed resolver, all others with raw;
@@ -30,10 +37,11 @@ const command = (language, run) => (profile, operation, shape, rs) =>
   [...run(join(cli(profile, language), `yamx-cli.${language === 'shell' ? 'sh' : language === 'js' ? 'mjs' : 'lua'}`)),
     '--profile', profile, ...resolver(shape, operation), ...(rs === '\n' ? [] : ['--rs', rs]), operation, input];
 const targets = [
-  ...['dash', 'bash', 'zsh'].map(shell => ({ name: shell, args: command('shell', path => [shell, path]) })),
-  { name: 'node', args: command('js', path => [process.execPath, path]) },
-  ...['lua5.1', 'luajit', 'lua5.4'].map(lua => ({ name: lua, args: command('lua', path => [lua, path]) })),
-];
+  ...['dash', 'bash', 'zsh'].map(shell => ({ name: shell, args: command('shell', path => [shell, path]), sizes: shellSizes })),
+  { name: 'node', args: command('js', path => [process.execPath, path]), sizes },
+  ...['lua5.1', 'luajit', 'lua5.4'].map(lua => ({ name: lua, args: command('lua', path => [lua, path]), sizes })),
+].filter(target => !onlyTargets || onlyTargets.includes(target.name));
+if (!targets.length) throw new Error('no benchmark target matches --only');
 
 // A one-entry mapping: its YAML line and its records.
 const entry = (yamlKey, key, kind, value, scalar = value) =>
@@ -50,7 +58,7 @@ function workload(profile, shape, size) {
     const records = ['0|map||'];
     for (let i = 0; i < count; i++) { yaml += `key_${i}: ${value}\n`; records.push(`1|scalar|key_${i}|${value}`); }
     if (shape === 'late-duplicate') { yaml += 'key_0: "x"\n'; records.push('1|scalar|key_0|"x"'); }
-    if (shape === 'late-invalid') { yaml += 'bad: "\0"\n'; records.push('1|scalar|bad|"\0"'); }
+    if (shape === 'late-invalid') { yaml += 'bad: "\x01"\n'; records.push('1|scalar|bad|"\x01"'); }
     return { yaml, records };
   }
   // Typed decodes every escape and quotes the string again on generate.
@@ -58,8 +66,8 @@ function workload(profile, shape, size) {
     const [escaped, decoded] = typedRuns[shape];
     return entry('key', 'key', 'str', decoded.repeat(size * 8), `"${escaped.repeat(size * 8)}"`);
   }
-  // Dense 2-, 3- and 4-byte UTF-8: the shell od state machine and the
-  // generate check of written bytes, the JS and Lua character scans.
+  // Dense 2-, 3- and 4-byte UTF-8: the shell's continuation-byte split and
+  // the generate check of written bytes, the JS and Lua character scans.
   if (shape === 'typed-utf8') { const text = 'zażółć ✓ 𝄞 '.repeat(size * 8); return entry('key', 'key', 'str', text, `"${text}"`); }
   // The key ends at the next quote, so ' #' and ': ' inside it are key text.
   if (shape === 'quoted-key') { const key = `k${'a #b: c'.repeat(size * 4)}`; return entry(`"${key}"`, key, 'scalar', 'value'); }
@@ -71,7 +79,8 @@ function workload(profile, shape, size) {
         : shape === 'quoted-long' ? `"${'x #y: z '.repeat(size * 32)}"`
           : shape === 'utf8' ? `"${'zażółć ✓ 𝄞 '.repeat(size * 8)}"`
             : shape === 'spaces' ? `a${' '.repeat(size * 32)}b` : 'value';
-    // A quadratic trim (BusyBox awk substr loops) exceeds the 15 s guard at the full size.
+    // A long space run before a comment: a trim that removed a long suffix
+    // (quadratic in Bash and ash, docs/quality.md) would exceed the 15 s guard.
     const tail = shape === 'comment' ? `${' '.repeat(size * 256)}# ${'#'.repeat(size * 16)}` : '';
     return { ...entry(key, key, 'scalar', scalar), yaml: `${key}: ${scalar}${tail}\n` };
   }
@@ -80,16 +89,17 @@ function workload(profile, shape, size) {
   const records = ['0|map||', ...Array.from({ length: size }, (_, i) =>
     [`1|map|key_${i}|`, '2|seq|items|', '3|scalar||"value"', '3|map||']).flat()];
   if (shape === 'late-duplicate') { yaml += 'key_0: x\n'; records.push('1|scalar|key_0|x'); }
-  if (shape === 'late-invalid') { yaml += 'bad: "\0"\n'; records.push('1|scalar|bad|"\0"'); }
+  // A control byte, not NUL: no pure shell sees NUL (ADR 0001).
+  if (shape === 'late-invalid') { yaml += 'bad: "\x01"\n'; records.push('1|scalar|bad|"\x01"'); }
   return { yaml, records };
 }
 
 // One shape per distinct cost, with its plan: validate, parse and generate
 // unless `ops` lists others, plus json with `json`. `shells` lists the shells
 // a shape runs under, all by default, and json runs only under dash among
-// them: their cost is in od, awk and sort, which every shell runs the same
-// way. `only` names the one target, and `rs` the record terminator when not
-// LF.
+// them, to bound the run: it reuses the core's passes, which the other
+// operations measure in every shell. `only` names the one target, and `rs`
+// the record terminator when not LF.
 const shapes = {
   B: {
     nested: { json: true },
@@ -104,8 +114,8 @@ const shapes = {
     // utf8 measures the core's scans; this adds the typed write check and export.
     'typed-utf8': { ops: ['generate', 'json'], shells: ['dash'] },
     spaces: {},
-    // The awk trim lives only in the shell library's validate.
-    comment: { ops: ['validate'], only: 'dash' },
+    // The trims are the core's, so validate under each shell shows them.
+    comment: { ops: ['validate'], shells: ['dash', 'bash', 'zsh'] },
     'late-invalid': {},
   },
   M: { many: { json: true }, 'late-duplicate': {} },
@@ -124,7 +134,7 @@ try {
     const withinTarget = budgetCheck(`${target.name} benchmark target`, deepBudget.benchmarkTargetMs);
     for (const profile of ['B', 'M']) for (const [shape, plan] of Object.entries(shapes[profile])) {
       const rs = plan.rs ?? '\n';
-      for (const size of sizes) {
+      for (const size of target.sizes) {
         const { yaml, records } = workload(profile, shape, size);
         for (const operation of operations(plan)) {
           if (!measured(target, plan, operation)) continue;

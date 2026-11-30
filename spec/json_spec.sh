@@ -37,6 +37,13 @@ Describe 'JSON export add-on (#26)'
       The stderr should be blank
     End
 
+    It 'escapes every TAB of a run, and TABs at either end'
+      Data printf '%s\n' 'v: "\t\ta\t\t\tb\t"'
+      When call json_doc --resolver typed
+      The status should be success
+      The output should eq "$(printf '%s\n' '{' '  "v": "\t\ta\t\t\tb\t"' '}')"
+    End
+
     It 'writes UTF-8 raw and escapes TAB and CR in typed strings (#22)'
       Data printf '%s\n' 'tab: "a\tb"' 'cr: "a\rb"' "cafe: \"caf$(printf '\303\251')\""
       When call json_doc --resolver typed

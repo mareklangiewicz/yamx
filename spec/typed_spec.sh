@@ -355,6 +355,15 @@ Describe 'Typed resolver (#25)'
       The output should eq 'v: "a\tb"'
     End
 
+    It 'writes every TAB of a run, and TABs at either end, as \t'
+      # The shell splits on TAB as IFS white space, whose runs collapse, so
+      # runs and edge TABs take another route there.
+      Data printf '0|map||\n1|str|v|\t\ta\t\t\tb\t\n'
+      When call typed generate
+      The status should be success
+      The output should eq 'v: "\t\ta\t\t\tb\t"'
+    End
+
     It 'reads and writes with any separator, keeping it inside a string'
       roundtrip() {
         printf 'a: "x;y"\n' | typed parse --sep ';' > "$SHELLSPEC_TMPBASE/typed-records" &&

@@ -70,6 +70,7 @@ yamx__bytes() {
   yamx__contifs=$yamx__contifs$(printf '\220\221\222\223\224\225\226\227\230\231\232\233\234\235\236\237')
   yamx__contifs=$yamx__contifs$(printf '\240\241\242\243\244\245\246\247\250\251\252\253\254\255\256\257')
   yamx__contifs=$yamx__contifs$(printf '\260\261\262\263\264\265\266\267\270\271\272\273\274\275\276\277')
+  yamx__soh=$(printf '\001')
   yamx__tab=$(printf '\t') yamx__cr=$(printf '\r') yamx__lf='
 '
   yamx__sp64='                                                                '
@@ -678,7 +679,6 @@ EOF
     ilen=${#ind}
     [ $((ilen % 2)) -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'expected two-space indentation'
     depth=$((ilen / 2 + 1))
-    [ "$depth" -le 32 ] || yamx__fail "$lineno" E_DEPTH 'maximum depth is 32'
     case $body in - | '- '*) kind=seq ;; *) kind=map ;; esac
     if [ "$count" -eq 0 ]; then
       [ "$ilen" -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'root must start at column 1'
@@ -894,13 +894,43 @@ yamx__record() {
       yamx__fail "$2" E_SYNTAX 'expected depth SEP kind SEP key SEP value' ;;
     esac
   fi
-  # Each field is near the start, so each cut is linear in the record.
-  depth=${rec%%"$yamx__sep"*}
-  r=${rec#*"$yamx__sep"}
-  kind=${r%%"$yamx__sep"*}
-  r=${r#*"$yamx__sep"}
-  key=${r%%"$yamx__sep"*}
-  "$yamx__visit" "$depth" "$kind" "$key" "${r#*"$yamx__sep"}"
+  # Fields come from one IFS split: a cut past a long key, ${r#*"$sep"},
+  # is quadratic in the key in every shell (measured). TAB is IFS white
+  # space, whose runs collapse, so zsh splits on a doubled TAB and Bash and
+  # ash first turn TABs into \001, which no record holds. dash cuts after
+  # the key (GAP: quadratic in long keys).
+  local ifs=$IFS sep=$yamx__sep value
+  if [ "$sep" = "$yamx__tab" ]; then
+    if [ -n "${ZSH_VERSION-}" ]; then
+      sep=$yamx__tab$yamx__tab
+    elif [ -n "$yamx__subst" ]; then
+      sep=$yamx__soh
+      eval 'rec=${rec//"$yamx__tab"/"$sep"}'
+    else
+      depth=${rec%%"$sep"*}
+      r=${rec#*"$sep"}
+      kind=${r%%"$sep"*}
+      r=${r#*"$sep"}
+      case $r in
+        "$sep"*) "$yamx__visit" "$depth" "$kind" '' "${r#?}" ;;
+        *)
+          IFS=$sep
+          set -- $r
+          IFS=$ifs
+          "$yamx__visit" "$depth" "$kind" "$1" "${r#*"$sep"}" ;;
+      esac
+      return
+    fi
+  fi
+  IFS=$sep
+  set -- ${rec}x
+  depth=$1 kind=$2 key=$3
+  shift 3
+  value=$*
+  IFS=$ifs
+  # The value may hold TABs: turn the \001 back.
+  [ "$sep" != "$yamx__soh" ] || eval 'value=${value//"$sep"/"$yamx__tab"}'
+  "$yamx__visit" "$depth" "$kind" "$key" "${value%x}"
 }
 
 # Generate: pass 1 (check) checks every record, pass 2 (write) writes YAML.
