@@ -76,6 +76,16 @@ yamx__bytes() {
   yamx__sp64='                                                                '
   # Every printable ASCII character but letters, digits and _.
   yamx__punct=' !"#$%&'"'"'()*+,-./:;<=>?@[\]^`{|}~'
+  # Bracket classes live in variables, used unquoted as [$class]: Alpine's
+  # dash (musl) reads a backslash-escaped character inside brackets as a
+  # backslash too (measured), so no class escapes one, and none holds a
+  # backslash, which is matched with a quoted '\' instead. A leading ] is a
+  # member, and no [ starts a [: class.
+  yamx__indicator=']?:,[{}#&*!|>'"'"'"%@` '
+  yamx__keyfirst='A-Za-z_$/'
+  yamx__keyrest='A-Za-z0-9_$./-'
+  yamx__notsep='A-Za-z0-9_$./ -'
+  yamx__printable=' -~'
 }
 yamx__bytes
 # Whether this shell has ${s//}: Bash, zsh and BusyBox ash do, dash does not.
@@ -180,7 +190,7 @@ yamx__sep() {
   [ -z "${ZSH_VERSION-}" ] || emulate -L sh
   case $1 in
     "$yamx__tab") return 0 ;;
-    [A-Za-z0-9_\$./\ -]) return 1 ;;
+    [$yamx__notsep]) return 1 ;;
     [[:print:]]) return 0 ;;
   esac
   return 1
@@ -272,7 +282,7 @@ yamx_is_scalar() {
   esac
   if [ "$yamx__profile" = M ]; then
     case $1 in '"'*'"') ;; *) return 1 ;; esac
-    case ${1#?} in *[\"\\]?*) return 1 ;; esac
+    case ${1#?} in *'"'?* | *'\'*) return 1 ;; esac
     return 0
   fi
   case $1 in
@@ -317,7 +327,7 @@ yamx__qend() {
 # ${s//}, and dash walks the runs (GAP: quadratic in their number).
 yamx__escape() {
   yamx__out=$1
-  case $1 in *[\\\"$yamx__tab$yamx__cr]* | *"$yamx__lf"*) ;; *) return 0 ;; esac
+  case $1 in *'\'* | *'"'* | *[$yamx__tab$yamx__cr]* | *"$yamx__lf"*) ;; *) return 0 ;; esac
   case $yamx__out in *\\*) yamx__swap '\' '\\' "$yamx__out" ;; esac
   case $yamx__out in *\"*) yamx__swap '"' '\"' "$yamx__out" ;; esac
   case $yamx__out in *"$yamx__cr"*) yamx__swap "$yamx__cr" '\r' "$yamx__out" ;; esac
@@ -417,13 +427,13 @@ EOF
 }
 
 yamx__isplain() {
-  case $1 in '' | [?:,\[\]{}\#\&\*!\|\>\'\"%@\`\ ]* | - | '- '*) return 1 ;; esac
+  case $1 in '' | [$yamx__indicator]* | - | '- '*) return 1 ;; esac
   case $1 in *': '* | *' #'* | *: | *' ') return 1 ;; esac
 }
 
 yamx__plainkey() {
-  case $1 in [A-Za-z_\$/]*) ;; *) return 1 ;; esac
-  case $1 in ?*[!A-Za-z0-9_\$./-]*) return 1 ;; esac
+  case $1 in [$yamx__keyfirst]*) ;; *) return 1 ;; esac
+  case $1 in ?*[!$yamx__keyrest]*) return 1 ;; esac
   case $1 in
     [Nn][Uu][Ll][Ll] | [Tt][Rr][Uu][Ee] | [Ff][Aa][Ll][Ss][Ee] | [Yy][Ee][Ss] | [Nn][Oo] | \
     [Oo][Nn] | [Oo][Ff][Ff] | [Yy] | [Nn]) return 1 ;;
@@ -436,7 +446,7 @@ yamx__writtenkey() {
   if yamx__plainkey "$1"; then yamx__out=$1; return 0; fi
 # @balanced-begin
   if [ "$yamx__profile" = B ]; then
-    case $1 in '' | *[!\ -~]* | *[\"\\]*) ;; *) yamx__out="\"$1\""; return 0 ;; esac
+    case $1 in '' | *[!$yamx__printable]* | *'"'* | *'\'*) ;; *) yamx__out="\"$1\""; return 0 ;; esac
   fi
 # @balanced-end
   return 1
@@ -806,7 +816,7 @@ yamx__scan_m() {
     case $value in ': "'*'"') ;; *) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
     inner=${value#': "'}
     inner=${inner%'"'}
-    case $inner in *[\"\\]*) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
+    case $inner in *'"'* | *'\'*) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
     yamx__plainkey "$key" || yamx__fail "$lineno" E_KEY 'unsupported key'
     [ "$lineno" -gt 1 ] || yamx__node 0 map '' '' 1
     yamx__leaf 1 "$key" "\"$inner\"" "$lineno"

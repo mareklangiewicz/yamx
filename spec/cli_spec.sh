@@ -379,5 +379,20 @@ RESOLVER
         The stderr should start with "$2"
       End
     End
+
+    It 'rejects the 33rd parent edge of a record chain'
+      chain() {
+        i=0
+        while [ "$i" -le 33 ]; do
+          printf '%s|seq||\n' "$i"
+          i=$((i + 1))
+        done
+      }
+      Data chain
+      When call cli_input generate --resolver raw
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_DEPTH line 34:'
+    End
   End
 End
