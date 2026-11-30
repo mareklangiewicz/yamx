@@ -9,7 +9,7 @@ experiment.
 ## Fast loop
 
 Install Node 24+, dash, Bash, native zsh, Lua 5.1, LuaJIT, Lua 5.4,
-mawk, ShellSpec 0.28.1, and ShellCheck 0.11.0.
+ShellSpec 0.28.1, and ShellCheck 0.11.0.
 Local lint uses `shellcheck-capped` (Marek's systemd cgroup wrapper); on another
 Linux machine provide an equivalent memory-capped wrapper. `scripts/lint.sh`
 requires exactly the pinned ShellCheck release, because releases differ in what
@@ -126,41 +126,60 @@ preferred; justified sorting is allowed. Explain the algorithm and use
 adversarial scaling measurements as evidence. Timing cannot prove asymptotics,
 and POSIX/JS interfaces do not promise formal bounds for every implementation.
 
-The shell core inspects bytes and decodes lines in separate bounded scans:
-`od`, then one awk pass with a bounded-depth stack of open collections, which
-also runs the resolver hook. It stages records once, sorts
-`(mapping, key, line)` records to detect duplicates, and releases output only
-after success. It retains no growing key or output string, builds paths only
-for diagnostics, and uses no per-entry scan of earlier keys or native-shell
-suffix-pattern scan. Sorting is the non-linear stage (comparison sorting
-normally scales as K log K for K records); comparisons also process key bytes.
-JS and Lua use one pass over lines, per-mapping key sets, arrays and a final
-join; their expected costs depend on the engine. Do not advertise proven
-worst-case linear runtime. The CLIs add one linear pass over records.
+The shell core is POSIX shell builtins alone (ADR 0001). It reads lines with
+`read`, matches them with `case`, and splits them with `IFS`, which stay
+linear; pass 1 checks a whole document in a subshell, and pass 2 writes only
+for an accepted one. Duplicate keys go into a few LF-separated buckets per
+open mapping, named by the key's length and first character after an `IFS`
+split that turns punctuation into `_`, compared as whole keys with one `case`
+match, and unset when the mapping closes. It retains no growing key or
+output string: long results are joined in 4 KiB chunks, and paths are built
+only for diagnostics. JS and Lua use one pass over lines, per-mapping key
+sets, arrays and a final join; their expected costs depend on the engine. Do
+not advertise proven worst-case linear runtime.
 
 Keys have no length bound in either profile, a known YAML compatibility
 limitation; strict oracle checks use keys within YAML's 1,024-character limit,
 while long-key workloads check behavior and resource use separately.
 
-Shell runtime dependencies are POSIX od, awk, sort, cat, mkdir, and rm. Private
-temporary storage replaces potentially quadratic in-memory shell operations.
-Awk string costs vary: BusyBox `substr` costs the string length, so a
-byte-at-a-time loop over a long run is quadratic there; trim with one anchored
-`match` instead. POSIX awk decodes individual records; key uniqueness uses sorting rather than
-an awk hash table. This is an independent shell/POSIX implementation, not a
-wrapper around the JavaScript parser. Input must remain stable while processing.
-Temporary disk use scales with input and output; this is not a streaming API.
+Shell code avoids these forms, each measured quadratic in at least one
+required shell (prototype `prototype/pure-shell-core`, `1f61dc4`, and #31):
+
+- a loop over each character (`${s#?}`);
+- removing a long literal prefix or suffix (`${x#"$long"}`), except in zsh;
+- `${s%%"*}` or `${s#*"}` when the match is far, as in a cut past a long
+  key (records split with `IFS` instead), and `${x%%[! ]*}` past a long run
+  in Bash;
+- trailing trims via `##*[! ]` or `%"$last"*`, and `##*[!\]` over a long
+  backslash run (trims go through `read`; runs are counted from an `IFS`
+  split);
+- one `$(...)` per node: a fork each;
+- in dash and ash, a growing variable table: every variable access slows,
+  45x at 27,000 variables;
+- `${s//pat/rep}` in zsh (95 s at 400 KB), though Bash and ash run it
+  linearly, and dash has none.
+
+`IFS` white space (space, TAB and LF) collapses runs, so a split on it is not
+injective: LF goes through `read` lines instead, and TAB through an `IFS`
+split only without adjacent or edge TABs. Otherwise zsh splits on a doubled
+TAB (no longer white space there), Bash and ash use `${s//}`, and dash walks
+the runs, quadratic in their number. Records separated by TAB likewise use
+the doubled TAB or a `\001` substitution, and dash a cut past the key,
+quadratic in long keys. Both dash routes are known gaps (#33).
+
+Shell runtime dependencies are POSIX shell builtins; `cat`, `mkdir` and `rm`
+stage standard input, which every operation reads twice, in private
+temporary storage. This is an independent shell implementation, not a
+wrapper around the JavaScript parser. Input must remain stable while
+processing, and must not hold NUL, which dash, Bash and ash `read` drop
+silently.
 
 The typed resolver (#25) decodes and escapes each string with a few
-whole-string substitutions in every language (awk `gsub`, JS `replace`, Lua
-`gsub`), never per character. Awk replacement strings differ between awks:
-gawk and mawk keep both backslashes of `"\\\\"`, so a lone backslash is
-written `"\\"`, and an escaped match is `"\\\\&"`. JSON export checks values
+whole-string passes in every language (shell `IFS` splits and `read` lines,
+JS `replace`, Lua `gsub`), never per character. JSON export checks values
 with the core's generate checks and the typed range, then writes them in one
-pass; the shell emitter holds one record and the open collection kinds by depth.
-BusyBox awk reads `\/`
-inside a bracket expression as a backslash or a slash; spell such classes as
-string regexes, such as `"^[A-Za-z_/]"`.
+pass; the shell emitter holds one record and the open collection kinds by
+depth.
 
 Lua uses bounded byte/line scans, ordered node lists, and per-map key tables.
 Quoted strings copy spans into a list and join once; trimming scans from the
@@ -238,10 +257,12 @@ long plain and quoted keys and values, escape and space runs, dense UTF-8,
 duplicates and invalid bytes near EOF, for validate, parse, generate and json,
 through the CLIs in every required shell, Node and each Lua. The `typed-*`
 shapes run with the typed resolver, the others raw. A table in the script
-gives each shape's plan. Among the shells, json and the costliest shapes run
-only under dash: their cost is in od, awk and sort, which every shell runs the
-same way, and under BusyBox utilities they took about half of each shell's
-time. `--distribution` measures the standalone CLIs, marked with
+gives each shape's plan. The pure-shell core runs 5-50 times slower than JS
+and Lua on structure, so the shells take a quarter of the sizes (64 to 1024
+at full size), with the same 4x steps. Among the shells, json and the
+costliest shapes run only under dash, to bound the run: json reuses the
+core's passes, which the other operations measure in every shell. `--only
+TARGET[,TARGET...]` keeps the named targets for focused re-measurement. `--distribution` measures the standalone CLIs, marked with
 `distribution: true` in the JSONL. Full runs record three samples and report
 the median as JSONL. A workload gets 15 seconds and each target of a driver
 run gets six minutes, about 1.6 times the most a target has taken on a slow

@@ -121,10 +121,12 @@ though a YAML mapping's meaning is unordered.
 
 Every implementation parses in one pass over lines with a stack of open
 collections, one per depth, and runs the resolver hook inside that pass.
-Duplicate keys use per-mapping sets in JS and Lua; the shell core sorts
-`(mapping, key, line)` records once instead of scanning earlier keys. The
-character rule is one forward scan: the shell's `od` pass runs a small UTF-8
-state machine over the bytes, and JS and Lua scan the text once. Long plain
+Duplicate keys use per-mapping sets in JS and Lua; the shell core keeps an
+open mapping's keys in a few buckets named by a cheap digest of each key,
+compares whole keys there, and drops the buckets when the mapping closes. The
+character rule is one forward scan in JS and Lua. The shell matches each line
+against byte classes, and inside double quotes splits once on continuation
+bytes to check UTF-8 structure (zsh only partly; see ADR 0001). Long plain
 and quoted keys and values, dense UTF-8, escape runs and space runs are
 measured by the scaling driver.
 See [quality discipline](quality.md#complexity-and-resource-discipline).

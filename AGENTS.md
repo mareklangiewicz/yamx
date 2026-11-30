@@ -25,9 +25,11 @@ future features.
   by `scripts/distribute.mjs`; never edit them by hand.
 - Keep future ideas separate from implemented guarantees.
 - Maintain independent POSIX shell, plain JavaScript, and Lua implementations.
-- Shell runtime dependencies are builtins and POSIX od, awk, sort, cat, mkdir,
-  and rm, with private temporary storage. Justify and test added dependencies.
-  Keep this implementation independent of JavaScript.
+- The shell implementation is POSIX shell builtins alone (ADR 0001), plus
+  cat, mkdir and rm with private temporary storage only to stage standard
+  input, which every operation reads twice. Justify and test added
+  dependencies. Keep this implementation independent of JavaScript.
+  Resolvers are shell functions (docs/interfaces.md).
 - JavaScript uses native ES modules and Node builtins, with no build step or
   runtime packages. Keep the library independent of any GitHub Action wrapper.
 - Lua targets Lua 5.1/LuaJIT and newer Lua, using builtins only in the library.
@@ -38,7 +40,12 @@ future features.
 ## Behavioral contract
 
 - Reject input outside the selected profile, including malformed bytes.
-- Never evaluate input as shell or JavaScript code.
+  The shell implementation's one exception is NUL: dash, Bash and ash `read`
+  drop it silently, so input without NUL is its documented precondition
+  (ADR 0001), and the NUL specs run for JS and Lua only.
+- Never evaluate input as shell or JavaScript code. Shell `eval` splices in
+  only text the library writes; data passes by name (`\$var`), and a name
+  built from data is checked against `[A-Za-z0-9_]` right before its eval.
 - Validation must enforce the same grammar as parsing.
 - Emitters must reject unrepresentable values; do not coerce or discard them.
 - An extension must preserve the meaning of documents accepted by its base.

@@ -36,15 +36,29 @@ parse('version: 1.10\n', fromScalar).get('version'); // '1.10'
 | --- | --- | --- |
 | JavaScript | `fromScalar(scalar)`, `toScalar(value, profile)` | `reject(code, message)`, exported by the core |
 | Lua | `from_scalar(scalar)`, `to_scalar(value, profile)` | `return nil, code, message` |
-| Shell (awk) | `from_scalar(s)`, `to_scalar(kind, value)` | set `yamx_code` and `yamx_message` |
+| Shell | `NAME_from_scalar SCALAR`, `NAME_to_scalar KIND VALUE`, setting `yamx_value` | set `yamx_code` and `yamx_message`, then `return 1` |
 
 `toScalar` also receives the profile, so a resolver can ask `isScalar(text,
 profile)` which scalars that profile accepts; standalone cores pass their one
-profile. A shell resolver sets the record kind through `yamx_kind`, preset to
-`scalar`, and may call `yamx_is_scalar(text)` and `yamx_is_string(text)`,
-which says whether a string is in the typed range: the characters the core
-accepts plus LF, TAB and CR. Its own names must not start with `_`, which the
-core reserves.
+profile. A shell resolver is a NAME whose two functions the core calls in
+its own shell (ADR 0001): `NAME_from_scalar` sets `yamx_value`, and the record
+kind through `yamx_kind`, preset to `scalar`; `NAME_to_scalar` sets
+`yamx_value` to the scalar to write. A hook that returns nonzero without a
+code is a resolver failure (`E_IO`, exit 2). Hooks may call
+`yamx_is_scalar TEXT`, the core's scalar check for the profile, and
+`yamx_is_string TEXT`, which says whether a string is in the typed range: the
+characters the core accepts plus LF, TAB and CR. Names starting with `yamx_`
+are the library's.
+
+```sh
+# Versions stay strings; NO is refused; every other scalar stays raw.
+versions_from_scalar() {
+  case $1 in NO) yamx_code=E_SPELLING yamx_message='write "no"'; return 1 ;; esac
+  yamx_value=$1
+}
+versions_to_scalar() { yamx_value=$2; }
+yamx_parse --resolver versions config.yaml
+```
 
 ## JavaScript
 
@@ -92,19 +106,27 @@ The same functions, with tagged ordered maps and `typed.null`; see
 
 ```sh
 . ./yamx.sh
+. ./yamx-typed.sh  # only for --resolver typed; needs yamx.sh first
 . ./yamx-json.sh   # only for yamx_json; needs yamx.sh first
-yamx_validate [--profile M|B] [--sep C] [--rs C] [--resolver raw|PATH] FILE|-
-yamx_parse    [--profile M|B] [--sep C] [--rs C] [--resolver raw|PATH] FILE|-
-yamx_generate [--profile M|B] [--sep C] [--rs C] --resolver raw|PATH FILE|-
+yamx_validate [--profile M|B] [--sep C] [--rs C] [--resolver raw|typed|NAME] FILE|-
+yamx_parse    [--profile M|B] [--sep C] [--rs C] [--resolver raw|typed|NAME] FILE|-
+yamx_generate [--profile M|B] [--sep C] [--rs C] --resolver raw|typed|NAME FILE|-
 yamx_json     [--sep C] [--rs C] FILE|-
 ```
 
-The files only define functions. Each has a subshell body, so its locale,
-umask, traps and variables never leak into the caller. A resolver is an awk
-file, loaded as `awk -f core -f resolver`; `raw` is built in. `-` reads
-standard input, which is staged once into private temporary storage. Runtime
-dependencies are POSIX `od`, `awk`, `sort`, `cat`, `mkdir` and `rm`, under
-dash, Bash, native zsh and BusyBox ash. Input is never evaluated as code.
+The files only define functions, in POSIX shell builtins alone (ADR 0001),
+under dash, Bash, native zsh and BusyBox ash. Each operation has a subshell
+body, so its locale, options, umask, traps and variables never leak into the
+caller. It reads its input twice: the first pass checks everything, and only
+an accepted input reaches the second, which writes, so invalid input never
+publishes output. `-` therefore stages standard input once into private
+temporary storage, with `cat`, `mkdir` and `rm`, the only programs the
+library runs. `raw` is built in, and `typed` is the NAME `yamx_typed` from
+`yamx-typed.sh`. Input is never evaluated as code, and input holding NUL is
+outside the precondition: dash, Bash and ash `read` drop NUL silently. Under
+zsh, the UTF-8 structure check is partial: truncated sequences and stray
+continuation bytes pass (zsh 5.9 does not split on high bytes in `IFS`).
+Excluded and overlong sequences are still rejected.
 
 ## Records
 
@@ -140,7 +162,7 @@ depth SEP kind SEP key SEP value RS
   CR, such as `\036` (#22). Under LF, parse rejects a value holding LF, a
   typed string from `\n` (`E_RECORD`). Under any other terminator no value
   or key can hold RS, so LF is ordinary value text: `--rs "$(printf '\036')"`
-  carries such strings, and awk consumers set `RS` to match. Record lines
+  carries such strings, and consumers split on RS to match. Record lines
   count by RS, and a missing final RS is `E_NEWLINE`.
 - `E_RECORD` is reported on the input line, and its message names the
   option to change.
@@ -171,7 +193,8 @@ lua yamx-cli.lua  ...
 - `generate` reads records and writes YAML; `json` reads a document and writes
   JSON. Both require `--resolver` and otherwise exit 2 with a usage error.
 - `typed` loads `yamx-typed.*` from beside the CLI. A value containing `/` is
-  a path to a user resolver: an awk file for shell, an ES module exporting
+  a path to a user resolver: a shell file defining the functions
+  `from_scalar` and `to_scalar` for shell, an ES module exporting
   `fromScalar` and `toScalar` for JS, and a Lua file returning a table with
   `from_scalar` and `to_scalar` for Lua. The JS and Lua CLIs print a user
   resolver's values as typed records, so they must be strings, safe integers,

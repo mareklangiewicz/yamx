@@ -470,6 +470,9 @@ yamx__dupcheck() {
       n=${n%x} ;;
     *) n=$key ;;
   esac
+  # The name goes into eval: keys are printable ASCII by now, so this never
+  # fires, but a name built from data is checked right before its eval.
+  case $n in '' | *[!A-Za-z0-9_]*) n=_ ;; esac
   if [ ${#n} -le 64 ]; then b=yamx__D_${depth}_${#n}_${n%"${n#?}"}; else b=yamx__D_${depth}_${#n}; fi
   eval "stored=\${$b-}"
   if [ -z "$stored" ]; then

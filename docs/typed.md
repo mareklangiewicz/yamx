@@ -1,7 +1,7 @@
 # Typed resolver and JSON export
 
 The core parser gives each scalar no meaning (see [B](balanced.md#scalars)). The
-**typed resolver** (`yamx-typed.awk`, `yamx-typed.mjs`, `yamx-typed.lua`)
+**typed resolver** (`yamx-typed.sh`, `yamx-typed.mjs`, `yamx-typed.lua`)
 turns scalars into strings, integers, booleans and null. It accepts only the
 spellings that common YAML 1.1 and 1.2 readers all read the same way, and
 rejects every other spelling, so a typed document means the same thing to
@@ -129,8 +129,9 @@ sh yamx-cli.sh --resolver typed json config.yaml
 
 ## Costs
 
-Every language decodes and escapes a string with a few whole-string
-substitutions (awk `gsub`, JS `replace`, Lua `gsub`), never per character. The
-shell JSON emitter holds one record and the open collection kinds by depth.
+Every language decodes and escapes a string with a few whole-string passes
+(shell IFS splits and `read` lines, JS `replace`, Lua `gsub`), never per
+character. The shell JSON emitter holds one record and the open collection
+kinds by depth.
 The scaling driver measures long runs of the five escapes, dense UTF-8 and
 large flat and nested trees; see [quality discipline](quality.md#complexity-and-resource-discipline).
