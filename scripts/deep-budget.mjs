@@ -7,7 +7,10 @@
 // 46275319833). The benchmark budgets leave about 1.6 times those slow highs;
 // GitHub allows a job six hours, so headroom costs nothing. Mutation runs
 // used up to 219.1 s of the old 300 s budget on a normal runner (run
-// 46278408669), so it becomes 450 s.
+// 46278408669), so it becomes 450 s. With the pure-shell core (#31) and the
+// shells at a quarter of the benchmark sizes, a benchmark run took 240 s, its
+// slowest target (Bash) 82 s, and mutation runs 139-187 s (run 46327922136),
+// so the budgets stay.
 export const deepBudget = {
   mutationRunMs: 450_000,
   benchmarkRunMs: 600_000,

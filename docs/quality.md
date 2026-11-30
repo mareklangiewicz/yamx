@@ -129,10 +129,14 @@ and POSIX/JS interfaces do not promise formal bounds for every implementation.
 The shell core is POSIX shell builtins alone (ADR 0001). It reads lines with
 `read`, matches them with `case`, and splits them with `IFS`, which stay
 linear; pass 1 checks a whole document in a subshell, and pass 2 writes only
-for an accepted one. Duplicate keys go into a few LF-separated buckets per
-open mapping, named by the key's length and first character after an `IFS`
-split that turns punctuation into `_`, compared as whole keys with one `case`
-match, and unset when the mapping closes. It retains no growing key or
+for an accepted one. Duplicate keys go into LF-separated buckets per open
+mapping, compared as whole keys with one `case` match, and unset when the
+mapping closes. A bucket is named by the key's length and first character,
+after an `IFS` split turns punctuation into `_`; once one holds 32 keys, its
+later keys go to finer buckets that add the last three characters. That
+keeps numbered keys (`key_1` to `key_16000`, quadratic with coarse buckets
+alone) linear, and keeps the variable count low for varied keys (AM's
+catalog ran 60% slower with fine buckets for every key). It retains no growing key or
 output string: long results are joined in 4 KiB chunks, and paths are built
 only for diagnostics. JS and Lua use one pass over lines, per-mapping key
 sets, arrays and a final join; their expected costs depend on the engine. Do

@@ -33,6 +33,7 @@ const shellspec = process.env.SHELLSPEC ? resolve(process.env.SHELLSPEC)
 // have no record form, so they list none.
 const mutations = [
   ['shell duplicate keys', 'src/yamx.sh', '*"$yamx__lf$key$yamx__lf"*) yamx__fail "$at" E_DUPLICATE', '*"$yamx__lf$key$yamx__lf"*) : "$at" E_DUPLICATE', ['core_spec.sh'], ['M', 'B']],
+  ['shell crowded bucket check', 'src/yamx.sh', '    # A full coarse bucket: check it, then the fine one.\n    case $yamx__lf$stored$yamx__lf in', '    # A full coarse bucket: check it, then the fine one.\n    case x in', ['core_spec.sh'], ['B']],
   ['shell map scopes', 'src/yamx.sh', '      unset $list\n', '      : $list\n', ['core_spec.sh', 'cli_spec.sh'], ['B']],
   ['shell partial output', 'src/yamx.sh', '    (yamx__scan check) || yamx__finish "$?"', '    printf \'leak\\n\'; (yamx__scan check) || yamx__finish "$?"', ['core_spec.sh'], ['M', 'B']],
   ['shell wrong error line', 'src/yamx.sh', '    lineno=$((lineno + 1))\n', '    lineno=$((lineno + 2))\n', ['core_spec.sh'], ['M', 'B']],

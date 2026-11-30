@@ -262,6 +262,30 @@ Describe 'Core parser and raw resolver (#24)'
       The stderr should start with 'E_DUPLICATE line 4:'
     End
 
+    Context 'duplicates among many similar keys'
+      # item_100 to item_150 share a length and a first character. The shell
+      # core moves keys past the 32nd of such a crowd to finer buckets, so a
+      # repeat can sit in either kind.
+      items() {
+        i=100
+        while [ "$i" -le 150 ]; do
+          printf 'item_%s: x\n' "$i"
+          i=$((i + 1))
+        done
+        printf 'item_%s: again\n' "$1"
+      }
+      Parameters
+        110 'early in the crowd'
+        140 'late in the crowd'
+      End
+      It "finds a repeated key $2"
+        Data items "$1"
+        When call run_core validate
+        The status should eq 1
+        The stderr should start with 'E_DUPLICATE line 52:'
+      End
+    End
+
     Context 'layout errors'
       Parameters
         'name:' 'E_SYNTAX line 1:'
