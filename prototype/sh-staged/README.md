@@ -179,7 +179,7 @@ implementations accept the same documents; the shared suite for JS and Lua;
 `scripts/benchmark.mjs` workloads beyond the caps. Next simplifications:
 one table-driven scanner for M and B, and generate's checks as tables.
 
-## What it does not do
+## What v2 alone did not do (round 3 above changes the first point)
 
 - **Less code.** The core is 1,086 lines against 1,062 (comments included),
   `yamx-typed.sh` is 144 against 142, plus the 130-line library. The gain
