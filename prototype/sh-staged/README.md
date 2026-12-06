@@ -128,6 +128,57 @@ The prototype's seven tables:
 - **ShellCheck** (pinned, through `shellcheck-capped`) is clean on the
   library, both prototype sources and the probe.
 
+## Round 3: size caps replace the machinery (Marek, 2026-12-06)
+
+Marek chose caps over the no-quadratic rule: **lines are at most 1,024
+bytes** (YAML's own key limit, 12x AM's longest line) and **records at most
+2,048** (they also hold depth and kind). Over either is the new code
+`E_LENGTH`, in validate, parse and generate; generate also refuses to write
+a longer line. Within the caps the core uses the plain parameter expansions
+`docs/quality.md` had banned as quadratic, so this machinery is gone:
+
+| Was | Now |
+|---|---|
+| trims through `read`, the 64-space escape hatch | `${1%"${1##*[! ]}"}` and its mirror |
+| chunked joins (`yamx__cat`, 4 KiB buffers) | plain concatenation |
+| closing quote by `IFS` split + backslash-run counting split | cut at each `"`, count the run by trimming it |
+| TAB/`\001`/doubled-TAB swaps, `${s//}` detection, `swaplf` | one `yamx__replace` loop, five calls |
+| record fields by `IFS` split, three TAB variants per shell | four cuts, any separator |
+| `#` comment split | `${1%%' #'*}` |
+| adaptive duplicate buckets (coarse, then fine past 32) | always fine buckets |
+| typed decode by backslash split | a loop over backslashes plus an escape table |
+
+Character loops are still kept off the main path: one costs about 2 ms on
+a 128-byte line in dash and Bash.
+
+**Result:** the core is 925 lines against 1,062 without the inlined
+library: 738 lines of code against 852, and 19 evals against 28.
+
+**Evidence:**
+- Shared suite with 5 new cap examples: 382 pass in dash, Bash, zsh and
+  Alpine's dash. Against the current `src/` the cap examples fail, as they
+  should (3 of them).
+- AM's catalog, typed validate: dash 7.4 → 11.1 s (+50%), Bash 28.1 →
+  33.9 s (+20%), mostly the fine buckets; parse output is still
+  byte-identical.
+- Hostile lines near the cap, 200 lines, validate, current → simplified:
+
+  | | backslash runs | escaped quotes | trailing spaces | `\n` escapes | 16,000 numbered keys |
+  |---|---|---|---|---|---|
+  | dash | 1.3 → 2.1 s | 1.9 → 1.7 | 0.3 → 1.1 | 0.6 → 1.0 | 2.2 → 2.2 |
+  | Bash | 4.2 → 5.8 | 7.3 → 5.9 | 0.3 → 2.3 | 1.9 → 4.0 | 8.9 → 10.9 |
+  | zsh | 7.3 → 14.3 | 12.2 → 12.7 | 0.6 → 0.4 | 3.8 → 7.0 | 13.3 → 15.3 |
+
+  The worst is about 70 ms a line, so cost still grows linearly with the
+  document, with a larger constant.
+
+**Not done yet (needed to adopt):** the caps in JS and Lua, so all three
+implementations accept the same documents; the shared suite for JS and Lua;
+`docs/minimal.md`, `docs/balanced.md`, `docs/interfaces.md` (`E_LENGTH`) and
+`docs/quality.md` (the banned-forms list becomes "only within the caps");
+`scripts/benchmark.mjs` workloads beyond the caps. Next simplifications:
+one table-driven scanner for M and B, and generate's checks as tables.
+
 ## What it does not do
 
 - **Less code.** The core is 1,086 lines against 1,062 (comments included),

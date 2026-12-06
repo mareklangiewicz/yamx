@@ -339,6 +339,46 @@ Describe 'Core parser and raw resolver (#24)'
     End
   End
 
+  Describe 'size caps'
+    # Lines are at most 1,024 bytes (YAML's own key limit), and records at
+    # most 2,048. Within the caps the shell core may use plain parameter
+    # expansions whose cost grows with the square of the length.
+    long() { printf '%s\n' 'a: "x"'; printf 'k: "%s"\n' "$(printf "%$1s" '' | tr ' ' x)"; }
+    It 'accepts a 1,024-byte line'
+      Data long 1019
+      When call run_core validate
+      The status should be success
+      The stderr should be blank
+    End
+    It 'rejects a 1,025-byte line'
+      Data long 1020
+      When call run_core validate
+      The status should eq 1
+      The stderr should start with 'E_LENGTH line 2:'
+    End
+    record() { printf '0|map||\n1|scalar|k|"%s"\n' "$(printf "%$1s" '' | tr ' ' x)"; }
+    It 'generates a 1,024-byte line'
+      Data record 1019
+      When call run_generate
+      The status should be success
+      The output should end with 'x"'
+    End
+    It 'refuses to generate a 1,025-byte line'
+      Data record 1020
+      When call run_generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_LENGTH line 2:'
+    End
+    It 'rejects a record over 2,048 bytes'
+      Data record 2100
+      When call run_generate
+      The status should eq 1
+      The output should be blank
+      The stderr should start with 'E_LENGTH line 2:'
+    End
+  End
+
   Describe 'bytes'
     Skip if 'YAM(B) examples' without_b
     Context 'unsupported bytes'

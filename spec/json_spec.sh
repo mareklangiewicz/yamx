@@ -218,15 +218,16 @@ Describe 'JSON export add-on (#26)'
     End
 
     It 'exports long keys and values'
-      # 2 + quoted key (4001 + 2) + 2 + quoted, escaped value (8000 + 2).
+      # 2 + quoted key (501 + 2) + 2 + quoted, escaped value (1000 + 2).
+      # Records are at most 2,048 bytes (core_spec.sh, size caps).
       long() {
-        key=k$(printf '%4000s' '' | tr ' ' 'x')
-        value=$(printf '%4000s' '' | tr ' ' '"')
+        key=k$(printf '%500s' '' | tr ' ' 'x')
+        value=$(printf '%500s' '' | tr ' ' '"')
         printf '0|map||\n1|str|%s|%s\n' "$key" "$value" | json | awk '{ print length($0) }'
       }
       When call long
       The status should be success
-      The output should eq "$(printf '%s\n' 1 12009 1)"
+      The output should eq "$(printf '%s\n' 1 1509 1)"
     End
 
     It 'reads standard input and any separator, keeping it inside the value'

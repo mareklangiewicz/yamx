@@ -204,10 +204,8 @@ yamx__bytes() {
   yamx__contifs=$yamx__contifs$(printf '\220\221\222\223\224\225\226\227\230\231\232\233\234\235\236\237')
   yamx__contifs=$yamx__contifs$(printf '\240\241\242\243\244\245\246\247\250\251\252\253\254\255\256\257')
   yamx__contifs=$yamx__contifs$(printf '\260\261\262\263\264\265\266\267\270\271\272\273\274\275\276\277')
-  yamx__soh=$(printf '\001')
   yamx__tab=$(printf '\t') yamx__cr=$(printf '\r') yamx__lf='
 '
-  yamx__sp64='                                                                '
   # Every printable ASCII character but letters, digits and _.
   yamx__punct=' !"#$%&'"'"'()*+,-./:;<=>?@[\]^`{|}~'
   # Bracket classes live in variables, used unquoted as [$class]: Alpine's
@@ -222,9 +220,10 @@ yamx__bytes() {
   yamx__printable=' -~'
 }
 yamx__bytes
-# Whether this shell has ${s//}: Bash, zsh and BusyBox ash do, dash does not.
-yamx__subst=
-if (eval 'x=ab; [ "${x//a/c}" = cb ]') 2> /dev/null; then yamx__subst=1; fi
+# The size caps (profile parameters): a YAML line, and a record, which also
+# holds its depth and kind. Within them, plain parameter expansions stay
+# cheap even where their cost grows with the square of the length.
+yamx__maxline=1024 yamx__maxrecord=2048
 
 yamx__main() (
   [ -z "${ZSH_VERSION-}" ] || { emulate -L sh; setopt localoptions no_multibyte; }
@@ -342,14 +341,6 @@ yamx__rs() {
   esac
 }
 
-# Chunked concatenation: appending to a short buffer keeps long results from
-# copying the whole result on every piece.
-yamx__cat0() { yamx__acc='' yamx__buf=''; }
-yamx__cat() {
-  yamx__buf=$yamx__buf$1
-  [ ${#yamx__buf} -lt 4096 ] || { yamx__acc=$yamx__acc$yamx__buf; yamx__buf=; }
-}
-
 # Whether $1 is well-formed UTF-8 (Unicode table 3-7) among single bytes:
 # overlong forms, surrogates and code points above U+10FFFF by substring,
 # structure by splitting on continuation bytes, one field per lead byte.
@@ -429,136 +420,51 @@ yamx_is_scalar() {
 # yamx__scalar (quotes included) and yamx__after. A backslash consumes the
 # next character, so a quote closes when an even backslash run precedes it.
 yamx__qend() {
-  local ifs=$IFS f bs
-  IFS='"'
-  set -- ${1#?}x
-  IFS=$ifs
-  yamx__cat0
-  yamx__cat '"'
-  while [ $# -gt 1 ]; do
-    f=$1
-    shift
-    yamx__cat "$f\""
-    yamx__bsrun "$f"
-    if [ $((yamx__n % 2)) -eq 0 ]; then
-      yamx__scalar=$yamx__acc$yamx__buf
-      IFS='"'
-      yamx__after=$*
-      IFS=$ifs
-      yamx__after=${yamx__after%x}
-      return 0
-    fi
+  local rest=${1#?} head
+  yamx__scalar='"'
+  while :; do
+    case $rest in *'"'*) ;; *) return 1 ;; esac
+    head=${rest%%'"'*} rest=${rest#*'"'}
+    yamx__scalar=$yamx__scalar$head'"'
+    yamx__bsrun "$head"
+    [ $((yamx__n % 2)) -eq 1 ] || { yamx__after=$rest; return 0; }
   done
-  return 1
 }
 
 # Escape \ and " and the LF, TAB and CR a string may hold as \\ \" \n \t
-# and \r, in yamx__out: the escapes of typed strings and JSON (#22). Each
-# character goes in one linear pass: an IFS split for \ " and CR, read lines
-# for LF. TAB is IFS white space, whose runs collapse, so a split is exact
-# only without adjacent, leading or trailing TABs; otherwise zsh splits on
-# a doubled TAB (no longer white space there), Bash and ash substitute with
-# ${s//}, and dash walks the runs (GAP: quadratic in their number).
+# and \r, in yamx__out: the escapes of typed strings and JSON (#22).
 yamx__escape() {
   yamx__out=$1
   case $1 in *'\'* | *'"'* | *[$yamx__tab$yamx__cr]* | *"$yamx__lf"*) ;; *) return 0 ;; esac
-  case $yamx__out in *\\*) yamx__swap '\' '\\' "$yamx__out" ;; esac
-  case $yamx__out in *\"*) yamx__swap '"' '\"' "$yamx__out" ;; esac
-  case $yamx__out in *"$yamx__cr"*) yamx__swap "$yamx__cr" '\r' "$yamx__out" ;; esac
-  case $yamx__out in *"$yamx__lf"*) yamx__swaplf "$yamx__out" ;; esac
-  case $yamx__out in
-    "$yamx__tab"* | *"$yamx__tab" | *"$yamx__tab$yamx__tab"*) yamx__swaptabs "$yamx__out" ;;
-    *"$yamx__tab"*) yamx__swap "$yamx__tab" '\t' "$yamx__out" ;;
-  esac
+  yamx__replace '\' '\\' "$yamx__out"
+  yamx__replace '"' '\"' "$yamx__out"
+  yamx__replace "$yamx__lf" '\n' "$yamx__out"
+  yamx__replace "$yamx__tab" '\t' "$yamx__out"
+  yamx__replace "$yamx__cr" '\r' "$yamx__out"
 }
-# Replace each $1, one byte other than IFS white space (or a lone TAB), in
-# $3 with $2.
-yamx__swap() {
-  local ifs=$IFS f first=1 rep=$2
-  IFS=$1
-  set -- ${3}x
-  IFS=$ifs
-  yamx__cat0
-  for f do
-    if [ -n "$first" ]; then first=; else yamx__cat "$rep"; fi
-    yamx__cat "$f"
+# Replace every $1 in $3 with $2, in yamx__out.
+yamx__replace() {
+  local rest=$3
+  yamx__out=
+  while :; do
+    case $rest in
+      *"$1"*) yamx__out=$yamx__out${rest%%"$1"*}$2 rest=${rest#*"$1"} ;;
+      *) yamx__out=$yamx__out$rest; return ;;
+    esac
   done
-  yamx__out=$yamx__acc$yamx__buf
-  yamx__out=${yamx__out%x}
-}
-yamx__swaplf() {
-  local part first=1
-  yamx__cat0
-  while IFS= read -r part; do
-    if [ -n "$first" ]; then first=; else yamx__cat '\n'; fi
-    yamx__cat "$part"
-  done <<EOF
-$1
-EOF
-  yamx__out=$yamx__acc$yamx__buf
-}
-yamx__swaptabs() {
-  if [ -n "${ZSH_VERSION-}" ]; then
-    yamx__swap "$yamx__tab$yamx__tab" '\t' "$1"
-  elif [ -n "$yamx__subst" ]; then
-    # dash cannot parse ${s//}, so it stays inside eval text.
-    eval 'yamx__out=${1//"$yamx__tab"/\\t}'
-  else
-    local rest=$1 head
-    yamx__cat0
-    while [ -n "$rest" ]; do
-      case $rest in
-        "$yamx__tab"*) yamx__cat '\t'; rest=${rest#?} ;;
-        *"$yamx__tab"*) head=${rest%%"$yamx__tab"*}; yamx__cat "$head"; rest=${rest#"$head"} ;;
-        *) yamx__cat "$rest"; rest= ;;
-      esac
-    done
-    yamx__out=$yamx__acc$yamx__buf
-  fi
 }
 
-# The length of $1's trailing backslash run, in yamx__n. Trimming it
-# (${f##*[!\\]}) is quadratic in the run in Bash and ash, like the trims
-# below, so the fields of one split on backslashes count it: it is the
-# number of separators after the last nonempty field.
+# The length of $1's trailing backslash run, in yamx__n.
 yamx__bsrun() {
-  case $1 in *\\) ;; *) yamx__n=0; return ;; esac
-  local ifs=$IFS f i=0 last=0
-  IFS='\'
-  set -- ${1}x
-  IFS=$ifs
-  for f do
-    i=$((i + 1))
-    [ "$i" -eq $# ] || [ -z "$f" ] || last=$i
+  local t=$1
+  yamx__n=0
+  while :; do
+    case $t in *'\') t=${t%?} yamx__n=$((yamx__n + 1)) ;; *) return ;; esac
   done
-  if [ "$last" -gt 0 ]; then yamx__n=$(($# - last)); else yamx__n=$(($# - 1)); fi
 }
 
-# Trims stay linear: removing a long literal prefix or suffix (${x#"$long"})
-# is quadratic in dash, Bash and BusyBox ash, and so is finding a far match
-# with ${x%%[! ]*} in Bash (measured), so a long leading run goes through
-# read. A trailing run always does: a cut at the last word's last occurrence
-# (${v%"$last"*}) was still quadratic in Bash and ash.
-yamx__ltrim() {
-  case $1 in
-    "$yamx__sp64"*)
-      IFS=' ' read -r yamx__out <<EOF
-$1
-EOF
-      ;;
-    *) yamx__out=${1#"${1%%[! ]*}"} ;;
-  esac
-}
-# Callers pass text whose leading run is shorter than 64 spaces.
-yamx__rtrim() {
-  case $1 in *' ') ;; *) yamx__out=$1; return ;; esac
-  # read trims both ends linearly; put the leading run back.
-  local lead=${1%%[! ]*}
-  IFS=' ' read -r yamx__out <<EOF
-$1
-EOF
-  [ -z "$yamx__out" ] || yamx__out=$lead$yamx__out
-}
+yamx__ltrim() { yamx__out=${1#"${1%%[! ]*}"}; }
+yamx__rtrim() { yamx__out=${1%"${1##*[! ]}"}; }
 
 # Spelling rules (rule tables: see sh-staged.sh; shc_show NAME prints one).
 
@@ -606,56 +512,31 @@ yamx__fail() {
   exit 1
 }
 
-# Duplicate check for key $2 in the mapping at depth $1, at line $3. The fast
-# name is the key with its punctuation turned to _ (split and join run in C).
-# Keys go to buckets per mapping, each an LF-separated list (no key holds LF)
-# checked with one case match. A coarse bucket is named by the fast name's
-# length and, for short names, first character. Once it holds 32 keys, its
-# later keys go to fine buckets that add the last three characters: keys that
-# differ only in a numeric suffix, as key_1 to key_16000 do, would otherwise
-# crowd a few coarse buckets, and every check scans its bucket (9x per 4x
-# keys, measured). Few variables matter too: dash and BusyBox ash slow down
-# on every variable access as their variable table grows (45x at 27,000,
-# measured; fine buckets for every key made AM's catalog 60% slower), so most
-# keys stay coarse, and a mapping's buckets are unset when it closes.
+# Duplicate check for key $2 in the mapping at depth $1, at line $3. Keys go
+# to buckets per mapping, each an LF-separated list (no key holds LF) checked
+# with one case match, and unset when the mapping closes. A bucket is named
+# by the key's length, first and last three characters, with punctuation
+# turned to _, so numbered keys (key_1 to key_16000) spread out.
 yamx__dupcheck() {
-  local depth=$1 key=$2 at=$3 n b stored count t ifs=$IFS
-  case $key in
-    *[!A-Za-z0-9_]*)
-      IFS=$yamx__punct
-      set -- ${key}x
-      IFS=_
-      n=$*
-      IFS=$ifs
-      n=${n%x} ;;
-    *) n=$key ;;
-  esac
-  # The name goes into eval: keys are printable ASCII by now, so this never
-  # fires, but a name built from data is checked right before its eval.
-  case $n in '' | *[!A-Za-z0-9_]*) n=_ ;; esac
-  # Cuts this short stay cheap.
-  if [ ${#n} -le 64 ]; then b=yamx__D_${depth}_${#n}_${n%"${n#?}"}; else b=yamx__D_${depth}_${#n}; fi
-  eval "stored=\${$b-} count=\${${b}_n-0}"
-  if [ "$count" -ge 32 ] && [ ${#n} -le 64 ]; then
-    # A full coarse bucket: check it, then the fine one.
-    case $yamx__lf$stored$yamx__lf in
-      *"$yamx__lf$key$yamx__lf"*) yamx__fail "$at" E_DUPLICATE 'duplicate mapping key' ;;
-    esac
-    t=${n%???}
-    b=${b}_${n#"$t"}
-    eval "stored=\${$b-}"
-    count=
-  fi
+  local depth=$1 key=$2 at=$3 n b stored ifs=$IFS
+  IFS=$yamx__punct
+  set -- ${key}x
+  IFS=_
+  n=$*
+  IFS=$ifs
+  n=${n%x}
+  b=yamx__D_${depth}_${#n}_${n%"${n#?}"}_${n#"${n%???}"}
+  # A name built from data is checked right before its eval.
+  case $b in *[!A-Za-z0-9_]*) b=yamx__D_${depth}_ ;; esac
+  eval "stored=\${$b-}"
   if [ -z "$stored" ]; then
     eval "$b=\$key yamx__U_$depth=\"\${yamx__U_$depth-} $b\""
-    [ -z "$count" ] || eval "${b}_n=1 yamx__U_$depth=\"\$yamx__U_$depth ${b}_n\""
     return
   fi
   case $yamx__lf$stored$yamx__lf in
     *"$yamx__lf$key$yamx__lf"*) yamx__fail "$at" E_DUPLICATE 'duplicate mapping key' ;;
   esac
   eval "$b=\$stored\$yamx__lf\$key"
-  [ -z "$count" ] || eval "${b}_n=$((count + 1))"
 }
 # A node at depth $1 closes every collection from that depth down: unset
 # their buckets.
@@ -678,14 +559,13 @@ yamx__close() {
 # only: keys joined by dots, sequence indexes from 0 in brackets.
 yamx__path() {
   local d=1 seg
-  yamx__cat0
+  yamx__out=
   while [ "$d" -le "$1" ]; do
     if [ "$d" -eq "$1" ]; then seg=$2; else eval "seg=\$yamx__S_$d"; fi
-    case $d:$seg in 1:* | *:\[*) ;; *) yamx__cat . ;; esac
-    yamx__cat "$seg"
+    case $d:$seg in 1:* | *:\[*) ;; *) yamx__out=$yamx__out. ;; esac
+    yamx__out=$yamx__out$seg
     d=$((d + 1))
   done
-  yamx__out=$yamx__acc$yamx__buf
 }
 # The path segment of a new child at depth $1 with key $2, in yamx__seg, and
 # its index in a parent sequence, in yamx__idx.
@@ -798,23 +678,13 @@ yamx__lex_quoted() {
   fi
   yamx__lexed=$yamx__scalar
 }
-# A hash starts a comment only after a space: keep the fields up to the
-# first one that ends with a space, trimmed, in yamx__out.
-yamx__lex_comment() {
-  local ifs=$IFS f joined=''
-  IFS='#'
-  set -- ${1}x
-  IFS=$ifs
-  yamx__cat0
-  for f do
-    [ -z "$joined" ] || yamx__cat '#'
-    joined=1
-    yamx__cat "$f"
-    case $f in *' ') break ;; esac
-  done
-  yamx__rtrim "$yamx__acc$yamx__buf"
-}
+# A hash starts a comment only after a space; the trimmed text before it, in
+# yamx__out.
+yamx__lex_comment() { yamx__rtrim "${1%%' #'*}"; }
 
+yamx__linecap() {
+  [ ${#1} -le $yamx__maxline ] || yamx__fail "$2" E_LENGTH "lines are limited to $yamx__maxline bytes"
+}
 yamx__ascii() {
   case $1 in *[$yamx__high]*) yamx__fail "$2" E_CHARACTER 'UTF-8 only inside a double-quoted scalar' ;; esac
 }
@@ -884,17 +754,7 @@ yamx__scan_b() {
     lineno=$((lineno + 1))
     case $line in *[$yamx__ctrl]*) yamx__fail "$lineno" E_CHARACTER 'unsupported byte' ;; esac
     [ -z "$eof" ] || yamx__fail "$lineno" E_NEWLINE 'expected a final LF'
-    case $line in
-      "$yamx__sp64"*)
-        # 32 levels indent 62 spaces, so a longer run holds no node: only
-        # a blank or comment line may start with one.
-        IFS=' ' read -r body <<EOF
-$line
-EOF
-        case $body in '' | '#'*) ;; *) yamx__fail "$lineno" E_DEPTH 'maximum depth is 32' ;; esac
-        yamx__ascii "$body" "$lineno"
-        continue ;;
-    esac
+    yamx__linecap "$line" "$lineno"
     yamx__rtrim "$line"
     text=$yamx__out
     ind=${text%%[! ]*}
@@ -906,6 +766,8 @@ EOF
       continue ;;
     esac
     ilen=${#ind}
+    # 32 levels indent 62 spaces.
+    [ "$ilen" -lt 64 ] || yamx__fail "$lineno" E_DEPTH 'maximum depth is 32'
     [ $((ilen % 2)) -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'expected two-space indentation'
     depth=$((ilen / 2 + 1))
     case $body in - | '- '*) kind=seq ;; *) kind=map ;; esac
@@ -980,6 +842,7 @@ yamx__scan_m() {
     lineno=$((lineno + 1))
     case $line in *[$yamx__ctrl$yamx__high]*) yamx__fail "$lineno" E_CHARACTER 'unsupported byte' ;; esac
     [ -z "$eof" ] || yamx__fail "$lineno" E_NEWLINE 'expected a final LF'
+    yamx__linecap "$line" "$lineno"
     case $line in *': "'*'"') ;; *) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
     IFS=:
     set -- ${line}x
@@ -1039,7 +902,7 @@ yamx__records() {
     [ "$n" -gt 0 ] || yamx__fail 1 E_EMPTY 'expected a collection'
     return
   fi
-  local racc='' rbuf='' open=''
+  local rbuf=''
   while :; do
     if IFS= read -r line; then eol=1; else
       [ -n "$line" ] || break
@@ -1051,20 +914,20 @@ yamx__records() {
         set -- ${line}x
         IFS=$ifs
         n=$((n + 1))
-        "$each" "$racc$rbuf$1" "$n"
+        "$each" "$rbuf$1" "$n"
         shift
         while [ $# -gt 1 ]; do
           n=$((n + 1))
           "$each" "$1" "$n"
           shift
         done
-        racc='' rbuf=${1%x} ;;
+        rbuf=${1%x} ;;
       *) rbuf=$rbuf$line ;;
     esac
     [ -z "$eol" ] || rbuf=$rbuf$yamx__lf
-    [ ${#rbuf} -lt 4096 ] || { racc=$racc$rbuf; rbuf=; }
+    [ ${#rbuf} -le $yamx__maxrecord ] || yamx__fail $((n + 1)) E_LENGTH "records are limited to $yamx__maxrecord bytes"
   done < "$yamx__file"
-  [ -z "$racc$rbuf" ] || yamx__fail $((n + 1)) E_NEWLINE 'expected a final record terminator'
+  [ -z "$rbuf" ] || yamx__fail $((n + 1)) E_NEWLINE 'expected a final record terminator'
   [ "$n" -gt 0 ] || yamx__fail 1 E_EMPTY 'expected a collection'
 }
 
@@ -1073,6 +936,7 @@ yamx__record() {
   local rec=$1 r depth kind key
   yamx__line=$2
   if [ "$yamx__mode" = check ]; then
+    [ ${#rec} -le $yamx__maxrecord ] || yamx__fail "$2" E_LENGTH "records are limited to $yamx__maxrecord bytes"
     case $rec in *[$yamx__rctrl]*) yamx__fail "$2" E_CHARACTER 'unsupported byte' ;; esac
     case $rec in *[$yamx__high]*)
       [ "$yamx__profile" = B ] || yamx__fail "$2" E_CHARACTER 'unsupported byte'
@@ -1082,43 +946,11 @@ yamx__record() {
       yamx__fail "$2" E_SYNTAX 'expected depth SEP kind SEP key SEP value' ;;
     esac
   fi
-  # Fields come from one IFS split: a cut past a long key, ${r#*"$sep"},
-  # is quadratic in the key in every shell (measured). TAB is IFS white
-  # space, whose runs collapse, so zsh splits on a doubled TAB and Bash and
-  # ash first turn TABs into \001, which no record holds. dash cuts after
-  # the key (GAP: quadratic in long keys).
-  local ifs=$IFS sep=$yamx__sep value
-  if [ "$sep" = "$yamx__tab" ]; then
-    if [ -n "${ZSH_VERSION-}" ]; then
-      sep=$yamx__tab$yamx__tab
-    elif [ -n "$yamx__subst" ]; then
-      sep=$yamx__soh
-      eval 'rec=${rec//"$yamx__tab"/"$sep"}'
-    else
-      depth=${rec%%"$sep"*}
-      r=${rec#*"$sep"}
-      kind=${r%%"$sep"*}
-      r=${r#*"$sep"}
-      case $r in
-        "$sep"*) "$yamx__visit" "$depth" "$kind" '' "${r#?}" ;;
-        *)
-          IFS=$sep
-          set -- $r
-          IFS=$ifs
-          "$yamx__visit" "$depth" "$kind" "$1" "${r#*"$sep"}" ;;
-      esac
-      return
-    fi
-  fi
-  IFS=$sep
-  set -- ${rec}x
-  depth=$1 kind=$2 key=$3
-  shift 3
-  value=$*
-  IFS=$ifs
-  # The value may hold TABs: turn the \001 back.
-  [ "$sep" != "$yamx__soh" ] || eval 'value=${value//"$sep"/"$yamx__tab"}'
-  "$yamx__visit" "$depth" "$kind" "$key" "${value%x}"
+  local sep=$yamx__sep
+  depth=${rec%%"$sep"*} r=${rec#*"$sep"}
+  kind=${r%%"$sep"*} r=${r#*"$sep"}
+  key=${r%%"$sep"*}
+  "$yamx__visit" "$depth" "$kind" "$key" "${r#*"$sep"}"
 }
 
 # Generate: pass 1 (check) checks every record, pass 2 (write) writes YAML.
@@ -1146,7 +978,7 @@ yamx__grecord() {
     "$yamx__write" "$@"
     return
   fi
-  local depth=$1 kind=$2 key=$3 value=$4 at=$yamx__line container='' ptype written='' scalar=''
+  local depth=$1 kind=$2 key=$3 value=$4 at=$yamx__line container='' ptype written='' scalar='' r
   if [ "$yamx__mode" = check ]; then
     case $depth in 0 | [1-9]*) ;; *) yamx__fail "$at" E_SYNTAX 'expected a decimal depth' ;; esac
     case $depth in *[!0-9]*) yamx__fail "$at" E_SYNTAX 'expected a decimal depth' ;; esac
@@ -1186,7 +1018,14 @@ yamx__grecord() {
       yamx_is_scalar "$scalar" || yamx__fail "$at" E_SCALAR 'the resolver wrote an invalid scalar'
     fi
   fi
-  [ "$yamx__mode" != check ] || yamx__close "$depth"
+  if [ "$yamx__mode" = check ]; then
+    # The written line: indentation, key: or -, then a scalar, or {} or []
+    # when the collection turns out empty (counted always, to decide now).
+    if [ -n "$container" ]; then r=3; else r=$((1 + ${#scalar})); fi
+    [ "$depth" -eq 0 ] || [ $((2 * depth - 2 + ${#written} + 1 + r)) -le $yamx__maxline ] ||
+      yamx__fail "$at" E_LENGTH "lines are limited to $yamx__maxline bytes"
+    yamx__close "$depth"
+  fi
   eval "yamx__T_$depth=\$kind"
   yamx__count=$((yamx__count + 1)) yamx__last=$depth
   if [ "$yamx__mode" = write ]; then

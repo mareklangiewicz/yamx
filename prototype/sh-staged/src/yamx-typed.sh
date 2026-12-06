@@ -45,39 +45,25 @@ yamx__typed_range() {
   fi
 }
 
-# A double-quoted scalar is a string. One split on backslashes decodes it, so
-# the cost stays linear: an empty field is an escaped backslash, and every
-# other field starts with the character its backslash escapes. The other
-# YAML escapes wait for a real need (#22).
+# A double-quoted scalar is a string: each backslash escapes the character
+# after it. The other YAML escapes wait for a real need (#22).
+shc_matcher yamx__typed_escape '$1' <<'RULES'
+n*      => yamx__typed_char=$yamx__lf
+t*      => yamx__typed_char=$yamx__tab
+r*      => yamx__typed_char=$yamx__cr
+'"'*    => yamx__typed_char='"'
+'\'*    => yamx__typed_char='\'
+*       => yamx__typed_reject E_ESCAPE 'only \" \\ \n \t and \r are escapes'
+RULES
 yamx__typed_decode() {
-  case $1 in *\\*) ;; *) yamx_value=$1; return 0 ;; esac
-  local ifs=$IFS f esc=1 d
-  IFS='\'
-  set -- ${1}x
-  IFS=$ifs
-  yamx__cat0
-  yamx__cat "$1"
-  shift
-  for f do
-    if [ -z "$esc" ]; then
-      yamx__cat "$f"
-      esc=1
-    elif [ -z "$f" ]; then
-      yamx__cat '\'
-      esc=
-    else
-      case $f in
-        n*) d=$yamx__lf ;;
-        t*) d=$yamx__tab ;;
-        r*) d=$yamx__cr ;;
-        '"'*) d='"' ;;
-        *) yamx__typed_reject E_ESCAPE 'only \" \\ \n \t and \r are escapes'; return 1 ;;
-      esac
-      yamx__cat "$d${f#?}"
-    fi
+  local rest=$1
+  yamx_value=
+  while :; do
+    case $rest in *'\'*) ;; *) yamx_value=$yamx_value$rest; return 0 ;; esac
+    yamx_value=$yamx_value${rest%%'\'*} rest=${rest#*'\'}
+    yamx__typed_escape "$rest" || return 1
+    yamx_value=$yamx_value$yamx__typed_char rest=${rest#?}
   done
-  yamx_value=$yamx__acc$yamx__buf
-  yamx_value=${yamx_value%x}
 }
 
 # Reading: which spellings mean what.
