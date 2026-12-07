@@ -17,10 +17,11 @@ and Alpine's dash, with byte-identical output on AM's catalog, and costs
 
 ## Layout
 
-- `sh-staged.sh`: the library, about 130 lines, no yamx names. Reusable as is.
+- `sh-staged.sh`: the library, about 170 lines, no yamx names. Reusable as is.
 - `src/`: the four shell files of `src/`, with the grammar as rule tables.
   `src/yamx.sh` holds a copy of the library between `@staged-begin` and
   `@staged-end`, as `scripts/distribute.mjs` would inline it.
+- `lint-tables.sh`: ShellCheck over the code every table compiles to.
 - `probe.sh`: checks the library itself (names, quoting, lint, order,
   `shc_show`, the argument scanner).
 
@@ -81,7 +82,9 @@ instead of restating them in prose.
 | `shc_rules NAME SUBJECT < table` | the `case` text in `shc_out`, to splice into a larger function |
 | `shc_define NAME BODY` | define a function from generated text |
 | `shc_matcher NAME SUBJECT < table` | `shc_rules` + `shc_define`: the common case |
+| `shc_splice NAME < code` | define a function whose `@rules` line is the last `shc_rules` case (round 4) |
 | `shc_show NAME` | print the table and the generated code |
+| `shc_tables` | the names of all tables, for linting (round 4) |
 
 v1's `shc_repeat` and `shc_compile_scanner` are gone. Splicing covers the
 scanner: `probe.sh` builds an argument parser from a five-rule table and a
@@ -178,6 +181,62 @@ implementations accept the same documents; the shared suite for JS and Lua;
 `docs/quality.md` (the banned-forms list becomes "only within the caps");
 `scripts/benchmark.mjs` workloads beyond the caps. Next simplifications:
 one table-driven scanner for M and B, and generate's checks as tables.
+
+## Round 4: sh-staged everywhere it fits (2026-12-07)
+
+Scope: more simplification through the library, prototype and shell only.
+
+**Library** (`sh-staged.sh`, 137 → 167 lines):
+- `shc_splice NAME`: a function written as a quoted heredoc, where a line
+  `@rules` stands for the last `shc_rules` case, indented to match. Splicing
+  now needs no escapes (v2's example used `\$#` inside a double-quoted
+  string).
+- `shc_tables`: every table's name, for the lint step below.
+- `shc_set`/`shc_get` repeat `shc_name`'s case instead of calling it: in
+  Bash the call costs about five times the check (micro-benchmark: 16 µs
+  against 3 µs).
+
+**Core and add-ons:**
+
+| Was | Now |
+|---|---|
+| `scan_m` and `scan_b`, each with its own read loop and line checks | one `yamx__lines` loop (bytes, final LF, line cap) calling a per-profile line handler; B's state lives in `scan_B`'s locals, which the handler sees |
+| `scan_m`: `IFS=:` split and three checks | `yamx__mline`, a 3-rule table on the text after the first colon, then the key; same codes (an indented M line is still `E_KEY`) |
+| `yamx__emptykind`, 12 lines of trims | a 4-rule table that strips a comment and asks again |
+| `yamx_is_scalar`, one function with profile branches | `yamx__scalar_M` and `yamx__scalar_B`, a table each, inside the profile markers |
+| `yamx__sep`, `yamx__rs` | tables (their zsh `emulate` lines went too: only `yamx__main` calls them now) |
+| three option loops (`yamx__main`, the CLI, `yamx_json`) | one `yamx__options`, a table spliced into a loop; the CLI leaves profile, separator and terminator checks to the operation, which reports them with the CLI's synopsis (`yamx__usage`) |
+| generate's depth checks and root/parent kind rules | `yamx__gdepth` and `yamx__gkind` (subject `PLACE:PROFILE:KIND`) |
+| 16 evals in the core and 4 in `yamx-json.sh` | none: every per-depth variable goes through `shc_set`/`shc_get`, so the library's three evals are the only ones, each behind a name check |
+| ShellCheck cannot see table actions | `lint-tables.sh` runs ShellCheck over the code of all 19 tables, with the core's exemptions; a planted `[ $1 == x ] && cd $2` fails it (SC3014, SC2164) |
+
+**Size:** code lines (no comments or blanks, inlined library excluded),
+round 3 → 4: core 738 → 722, JSON 102 → 94, CLI 65 → 51, typed 92 → 92.
+Tables: 7 → 19. Evals outside the library: 20 → 0.
+
+**Evidence (myxps, a loaded machine):**
+- Shared suite: 382 pass in dash, Bash, zsh (10 skips, as in `src/`) and
+  Alpine's dash. `probe.sh` passes in dash, Bash, BusyBox ash, zsh and
+  Alpine. ShellCheck is clean on every file and on `lint-tables.sh`'s output.
+- AM's catalog, typed parse in dash: byte-identical to round 3.
+- **Cost:** typed validate on the catalog's first 10,000 lines, minimum of
+  three alternating runs: dash 1.90 → 2.91 s (+53%), Bash 6.09 → 8.72 s
+  (+43%). Both scale alike with input size (5k, 10k, 20k lines). An xtrace
+  count on 500 lines puts the difference in the `shc_set`/`shc_get` calls,
+  about 18 a line (duplicate buckets, the close walk, the stacks). The
+  per-line handler call costs 0.02 s in dash per 10,000 lines; the name
+  check itself, the new `emptykind` and startup (+11 ms) little.
+  Whole-catalog timings swung 3x between runs on this load, so none are
+  quoted.
+
+**Decision for Marek:** the eval-free core is the costliest part of this
+round. Putting `eval` back in `yamx__node`, `yamx__dupcheck` and
+`yamx__close` would recover most of it and keep the rest.
+
+**Not done:** `yamx__writtenkey` stays code: its two rules don't form a
+table. `yamx-json.sh`'s typed range repeats `yamx-typed.sh`'s writers;
+sharing them would make the JSON add-on need the typed file. Multi-line
+actions are still helpers.
 
 ## What v2 alone did not do (round 3 above changes the first point)
 

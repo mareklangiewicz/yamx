@@ -38,8 +38,8 @@
 # staged once into a private directory with cat, mkdir and rm, the only
 # programs the core runs, and only for `-`.
 #
-# eval takes only three forms: text this file writes, data passed by name
-# (\$var), and names built from data, checked against [A-Za-z0-9_] first.
+# The only evals are sh-staged's three: set, get and define by name, each
+# behind a name check. Data passes by name (\$var), never as code.
 
 # @staged-begin (sh-staged.sh, inlined like dist/ would)
 # A rule table is a quoted heredoc, one rule per line:
@@ -61,8 +61,10 @@
 #   musl's dash reads as a literal inside brackets (yamx #31): write
 #   literals quoted, and keep byte classes in variables ([$class]);
 # - shc_show NAME prints a table and the code made from it;
-# - shc_rules gives the case text alone, to splice into a larger function
-#   (see the argument scanner in README.md).
+# - shc_rules gives the case text alone, and shc_splice puts it into a
+#   larger function (see the argument scanner in probe.sh);
+# - shc_tables lists every table, so a lint step can check the code made
+#   from each (ShellCheck cannot see actions inside a heredoc).
 #
 # Trust boundary: the three evals below (set, get and define by name) are the
 # only ones. Each takes a name that passed shc_name and text the program
@@ -74,15 +76,18 @@ shc_name() {
   case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) return 1 ;; esac
 }
 
-# Set the variable named $1 to $2.
+# Set the variable named $1 to $2. shc_set and shc_get repeat shc_name's
+# case: they run once per node in a parser, and in Bash a function call
+# costs about five times the check (measured).
 shc_set() {
-  shc_name "$1" || { shc__error "not a name: $1"; return 2; }
+  case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $1"; return 2 ;; esac
   eval "$1=\$2"
 }
 
 # Set the variable named $1 to the value of the variable named $2.
 shc_get() {
-  if ! shc_name "$1" || ! shc_name "$2"; then shc__error "not a name: $1 $2"; return 2; fi
+  case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $1"; return 2 ;; esac
+  case $2 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $2"; return 2 ;; esac
   eval "$1=\${$2-}"
 }
 
@@ -156,6 +161,7 @@ shc_rules() {
     $shc__pat) $shc__act ;;"
   done
   shc_set "shc_table_$1" "$shc__table"
+  shc_tables="${shc_tables-}${shc_tables:+ }$1"
   shc_out="  case $2 in$shc__arms
   esac"
 }
@@ -165,6 +171,30 @@ shc_matcher() {
   shc_rules "$1" "$2" || return
   shc_define "$1" "$shc_out"
 }
+
+# Define function $1 from the code on standard input, where a line that is
+# @rules alone stands for the case statement of the last shc_rules, indented
+# as far as @rules is: a table spliced into a larger function, such as a
+# loop over arguments. The code is a quoted heredoc too, so it needs no
+# escapes.
+shc_splice() {
+  [ -z "${ZSH_VERSION-}" ] || emulate -L sh
+  shc__code=''
+  while IFS= read -r shc__line || [ -n "$shc__line" ]; do
+    shc__ind=${shc__line%%[! ]*}
+    if [ "${shc__line#"$shc__ind"}" = @rules ]; then
+      shc__s=$shc_out shc__line=
+      while :; do
+        shc__line=$shc__line$shc__ind${shc__s%%"$shc__nl"*}
+        case $shc__s in *"$shc__nl"*) shc__s=${shc__s#*"$shc__nl"} shc__line=$shc__line$shc__nl ;; *) break ;; esac
+      done
+    fi
+    shc__code=$shc__code${shc__code:+$shc__nl}$shc__line
+  done
+  shc_define "$1" "$shc__code"
+}
+shc__nl='
+'
 
 # Print the rule table behind function $1 and the code made from it.
 shc_show() {
@@ -225,6 +255,28 @@ yamx__bytes
 # cheap even where their cost grows with the square of the length.
 yamx__maxline=1024 yamx__maxrecord=2048
 
+# The options of every entry point (the operations, yamx_json, the CLI), into
+# the caller's variables profile, sep, rs and resolver, which it presets. $1
+# operands follow them; the number of words they took, in yamx__nopt.
+shc_rules yamx__options '$1' <<'RULES'
+--profile     => profile=$2
+--sep         => sep=$2
+--rs          => rs=$2
+--resolver    => resolver=$2
+--            => yamx__nopt=$((yamx__nopt + 1)); break
+*             => break
+RULES
+shc_splice yamx__options <<'CODE'
+  local operands=$1
+  shift
+  yamx__nopt=0
+  while [ "$#" -gt "$operands" ]; do
+  @rules
+    shift 2
+    yamx__nopt=$((yamx__nopt + 2))
+  done
+CODE
+
 yamx__main() (
   [ -z "${ZSH_VERSION-}" ] || { emulate -L sh; setopt localoptions no_multibyte; }
   LC_ALL=C
@@ -238,21 +290,9 @@ yamx__main() (
     [ -z "$1" ] || printf '%s\n' "$1" >&2
     exit 2
   }
-  profile=B
-  sep='|'
-  rs=$yamx__lf
-  resolver=
-  while [ "$#" -gt 1 ]; do
-    case $1 in
-      --profile) profile=$2 ;;
-      --sep) sep=$2 ;;
-      --rs) rs=$2 ;;
-      --resolver) resolver=$2 ;;
-      --) shift; break ;;
-      *) break ;;
-    esac
-    shift 2
-  done
+  profile=B sep='|' rs=$yamx__lf resolver=
+  yamx__options 1 "$@"
+  shift "$yamx__nopt"
   [ "$#" -eq 1 ] || usage ''
   case $profile in M|B) ;; *) usage "unknown profile: $profile" ;; esac
   yamx__sep "$sep" || usage 'unsupported separator'
@@ -318,28 +358,20 @@ yamx__io() {
 # Whether $1 can separate records: it can never occur in a depth, kind or
 # plain key. That is TAB, or one printable character other than a space,
 # letter, digit or _ $ . / -; a quoted key holding it is E_RECORD (#22).
-# Callers set LC_ALL=C. Shared with yamx-json.sh.
-yamx__sep() {
-  [ -z "${ZSH_VERSION-}" ] || emulate -L sh
-  case $1 in
-    "$yamx__tab") return 0 ;;
-    [$yamx__notsep]) return 1 ;;
-    [[:print:]]) return 0 ;;
-  esac
-  return 1
-}
+# Under LC_ALL=C, which yamx__main sets.
+shc_matcher yamx__sep '$1' <<'RULES'
+"$yamx__tab"         => return 0
+[$yamx__notsep]      => return 1
+[[:print:]]          => return 0
+*                    => return 1
+RULES
 
 # Whether $1 can end records: LF, or one C0 control byte that no value can
-# hold, so not NUL (no shell argument holds it), TAB or CR (#22). Shared with
-# yamx-json.sh.
-yamx__rs() {
-  [ -z "${ZSH_VERSION-}" ] || emulate -L sh
-  case $1 in
-    "$yamx__lf") return 0 ;;
-    [$yamx__c0]) return 0 ;;
-    *) return 1 ;;
-  esac
-}
+# hold, so not NUL (no shell argument holds it), TAB or CR (#22).
+shc_matcher yamx__rs '$1' <<'RULES'
+"$yamx__lf" | [$yamx__c0]    => return 0
+*                            => return 1
+RULES
 
 # Whether $1 is well-formed UTF-8 (Unicode table 3-7) among single bytes:
 # overlong forms, surrogates and code points above U+10FFFF by substring,
@@ -397,24 +429,25 @@ yamx_is_string() {
 # resolvers use it to choose between plain and double-quoted.
 yamx_is_scalar() {
   [ -z "${ZSH_VERSION-}" ] || { emulate -L sh; setopt localoptions no_multibyte; }
-  case $1 in '' | *[$yamx__ctrl]*) return 1 ;; esac
-  case $1 in
-    *[$yamx__high]*)
-      # UTF-8 only inside a B double-quoted scalar (#22).
-      [ "$yamx__profile" = B ] || return 1
-      case $1 in '"'*) ;; *) return 1 ;; esac
-      yamx__utf8text "$1" || return 1 ;;
-  esac
-  if [ "$yamx__profile" = M ]; then
-    case $1 in '"'*'"') ;; *) return 1 ;; esac
-    case ${1#?} in *'"'?* | *'\'*) return 1 ;; esac
-    return 0
-  fi
-  case $1 in
-    '"'*) yamx__qend "$1" && [ -z "$yamx__after" ] ;;
-    *) yamx__isplain "$1" ;;
-  esac
+  "yamx__scalar_$yamx__profile" "$1"
 }
+# @minimal-begin
+# A YAM(M) scalar: double-quoted ASCII, with no \ or " inside.
+shc_matcher yamx__scalar_M '$1' <<'RULES'
+*[$yamx__ctrl$yamx__high]* | *'\'* | '"'*'"'*'"'   => return 1
+'"'*'"'                                           => return 0
+*                                                 => return 1
+RULES
+# @minimal-end
+# @balanced-begin
+# A YAM(B) scalar: plain ASCII, or double-quoted, which may hold UTF-8 (#22).
+shc_matcher yamx__scalar_B '$1' <<'RULES'
+'' | *[$yamx__ctrl]*    => return 1
+'"'*                    => yamx__qend "$1" && [ -z "$yamx__after" ] && yamx__utf8text "$1"
+*[$yamx__high]*         => return 1
+*                       => yamx__isplain "$1"
+RULES
+# @balanced-end
 
 # Split a value starting with a double quote at its closing quote: sets
 # yamx__scalar (quotes included) and yamx__after. A backslash consumes the
@@ -526,29 +559,32 @@ yamx__dupcheck() {
   IFS=$ifs
   n=${n%x}
   b=yamx__D_${depth}_${#n}_${n%"${n#?}"}_${n#"${n%???}"}
-  # A name built from data is checked right before its eval.
+  # shc_set refuses a name built from data that is not one; such a key
+  # shares its depth's catch-all bucket instead.
   case $b in *[!A-Za-z0-9_]*) b=yamx__D_${depth}_ ;; esac
-  eval "stored=\${$b-}"
+  shc_get stored "$b"
   if [ -z "$stored" ]; then
-    eval "$b=\$key yamx__U_$depth=\"\${yamx__U_$depth-} $b\""
+    shc_set "$b" "$key"
+    shc_get stored "yamx__U_$depth"
+    shc_set "yamx__U_$depth" "$stored $b"
     return
   fi
   case $yamx__lf$stored$yamx__lf in
     *"$yamx__lf$key$yamx__lf"*) yamx__fail "$at" E_DUPLICATE 'duplicate mapping key' ;;
   esac
-  eval "$b=\$stored\$yamx__lf\$key"
+  shc_set "$b" "$stored$yamx__lf$key"
 }
 # A node at depth $1 closes every collection from that depth down: unset
 # their buckets.
 yamx__close() {
   local d=$1 list ifs=$IFS
   while [ "$d" -le "$yamx__top" ]; do
-    eval "list=\${yamx__U_$d-}"
+    shc_get list "yamx__U_$d"
     if [ -n "$list" ]; then
       IFS=' '
       unset $list
       IFS=$ifs
-      eval "yamx__U_$d="
+      shc_set "yamx__U_$d" ''
     fi
     d=$((d + 1))
   done
@@ -561,7 +597,7 @@ yamx__path() {
   local d=1 seg
   yamx__out=
   while [ "$d" -le "$1" ]; do
-    if [ "$d" -eq "$1" ]; then seg=$2; else eval "seg=\$yamx__S_$d"; fi
+    if [ "$d" -eq "$1" ]; then seg=$2; else shc_get seg "yamx__S_$d"; fi
     case $d:$seg in 1:* | *:\[*) ;; *) yamx__out=$yamx__out. ;; esac
     yamx__out=$yamx__out$seg
     d=$((d + 1))
@@ -571,11 +607,12 @@ yamx__path() {
 # its index in a parent sequence, in yamx__idx.
 yamx__segment() {
   local parent=$(($1 - 1)) ptype
-  eval "ptype=\$yamx__T_$parent"
+  shc_get ptype "yamx__T_$parent"
   if [ "$ptype" = map ]; then
     yamx__seg=$2 yamx__idx=
   else
-    eval "yamx__idx=\$yamx__N_$parent; yamx__N_$parent=\$((yamx__idx + 1))"
+    shc_get yamx__idx "yamx__N_$parent"
+    shc_set "yamx__N_$parent" $((yamx__idx + 1))
     yamx__seg="[$yamx__idx]"
   fi
 }
@@ -589,10 +626,13 @@ yamx__node() {
     if [ "$yamx__mode" = check ] && [ -z "$yamx__idx" ]; then
       yamx__dupcheck $((depth - 1)) "$key" "$at"
     fi
-    eval "yamx__S_$depth=\$yamx__seg"
+    shc_set "yamx__S_$depth" "$yamx__seg"
+  else
+    yamx__root=1
   fi
   [ "$yamx__mode" != check ] || yamx__close "$depth"
-  eval "yamx__T_$depth=\$kind yamx__N_$depth=0"
+  shc_set "yamx__T_$depth" "$kind"
+  shc_set "yamx__N_$depth" 0
   # The internal visit operation (yamx-json.sh) checks each node with
   # $yamx__check in pass 1 and hands it to $yamx__write in pass 2.
   if [ "$yamx__op" = visit ]; then
@@ -645,20 +685,34 @@ yamx__leaf() {
   yamx__node "$depth" "$yamx_kind" "$key" "$yamx_value" "$at"
 }
 
-yamx__emptykind() {
-  local t
-  yamx__ek=
-  case $1 in
-    '{}'*) yamx__ek=map t=${1#??} ;;
-    '[]'*) yamx__ek=seq t=${1#??} ;;
-    *) return ;;
-  esac
-  case $t in '' | ' '*) ;; *) yamx__ek= ;; esac
-  yamx__ltrim "$t"
-  case $yamx__out in '' | '#'*) ;; *) yamx__ek= ;; esac
+# Lines of $yamx__file, each passed to $1 with its number, after the checks
+# every line gets: a byte of class $2 is E_CHARACTER, a last line without LF
+# E_NEWLINE, and a line over the cap E_LENGTH.
+yamx__lines() {
+  local each=$1 bytes=$2 line n=0 eof=''
+  while :; do
+    if IFS= read -r line; then :; else
+      [ -n "$line" ] || break
+      eof=1
+    fi
+    n=$((n + 1))
+    case $line in *[$bytes]*) yamx__fail "$n" E_CHARACTER 'unsupported byte' ;; esac
+    [ -z "$eof" ] || yamx__fail "$n" E_NEWLINE 'expected a final LF'
+    [ ${#line} -le $yamx__maxline ] || yamx__fail "$n" E_LENGTH "lines are limited to $yamx__maxline bytes"
+    "$each" "$line" "$n"
+  done < "$yamx__file"
 }
 
 # @balanced-begin
+# An empty collection, {} or [], with at most a comment after it: returns 0
+# with its kind in yamx__ek.
+shc_matcher yamx__emptykind '$1' <<'RULES'
+'{}'        => yamx__ek=map
+'[]'        => yamx__ek=seq
+*' #'*      => yamx__lex_comment "$1" && yamx__emptykind "$yamx__out"
+*           => return 1
+RULES
+
 # The scalar text of an inline value on line $yamx__at, in yamx__lexed.
 shc_matcher yamx__lex '$1' <<'RULES'
 '"'*        => yamx__lex_quoted "$1"
@@ -682,9 +736,6 @@ yamx__lex_quoted() {
 # yamx__out.
 yamx__lex_comment() { yamx__rtrim "${1%%' #'*}"; }
 
-yamx__linecap() {
-  [ ${#1} -le $yamx__maxline ] || yamx__fail "$2" E_LENGTH "lines are limited to $yamx__maxline bytes"
-}
 yamx__ascii() {
   case $1 in *[$yamx__high]*) yamx__fail "$2" E_CHARACTER 'UTF-8 only inside a double-quoted scalar' ;; esac
 }
@@ -742,139 +793,105 @@ yamx__mapvalue() {
   yamx__value=$yamx__out
 }
 
-# YAM(B): one pass over lines with the kinds of open collections by depth.
-yamx__scan_b() {
-  local line text ind body nonascii ilen depth kind key value
-  local count=0 lineno=0 pending='' pdepth pkey pline open=0 rootempty='' layout eof=''
-  while :; do
-    if IFS= read -r line; then :; else
-      [ -n "$line" ] || break
-      eof=1
-    fi
-    lineno=$((lineno + 1))
-    case $line in *[$yamx__ctrl]*) yamx__fail "$lineno" E_CHARACTER 'unsupported byte' ;; esac
-    [ -z "$eof" ] || yamx__fail "$lineno" E_NEWLINE 'expected a final LF'
-    yamx__linecap "$line" "$lineno"
-    yamx__rtrim "$line"
-    text=$yamx__out
-    ind=${text%%[! ]*}
-    body=${text#"$ind"}
-    nonascii=
-    case $body in *[$yamx__high]*) nonascii=1 ;; esac
-    case $body in '' | '#'*)
-      [ -z "$nonascii" ] || yamx__ascii "$body" "$lineno"
-      continue ;;
-    esac
-    ilen=${#ind}
-    # 32 levels indent 62 spaces.
-    [ "$ilen" -lt 64 ] || yamx__fail "$lineno" E_DEPTH 'maximum depth is 32'
-    [ $((ilen % 2)) -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'expected two-space indentation'
-    depth=$((ilen / 2 + 1))
-    case $body in - | '- '*) kind=seq ;; *) kind=map ;; esac
-    if [ "$count" -eq 0 ]; then
-      [ "$ilen" -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'root must start at column 1'
-      count=1
-      yamx__emptykind "$body"
-      if [ -n "$yamx__ek" ]; then
-        yamx__node 0 "$yamx__ek" '' '' "$lineno"
-        rootempty=1
-        continue
-      fi
-      yamx__node 0 "$kind" '' '' "$lineno"
-      yamx__L_0=$kind
-      open=0
-    elif [ -n "$rootempty" ]; then
-      yamx__fail "$lineno" E_SYNTAX 'content after an empty root'
-    fi
-    if [ -n "$pending" ]; then
-      [ "$depth" -eq $((pdepth + 1)) ] || yamx__fail "$lineno" E_SYNTAX 'expected an indented child collection'
-      yamx__node "$pdepth" "$kind" "$pkey" '' "$pline"
-      eval "yamx__L_$pdepth=\$kind"
-      open=$pdepth
-      pending=
-    elif [ "$depth" -gt $((open + 1)) ]; then
-      yamx__fail "$lineno" E_SYNTAX 'unexpected indentation'
-    fi
-    open=$((depth - 1))
-    eval "layout=\$yamx__L_$open"
-    [ "$layout" = "$kind" ] || yamx__fail "$lineno" E_SYNTAX 'mixed collection kinds'
-    yamx__at=$lineno yamx__nonascii=$nonascii
-    yamx__entry "$body"
-    key=$yamx__key value=$yamx__value
-    if [ -n "$nonascii" ]; then
-      # Everything after a closing quote, or the whole value, stays ASCII,
-      # and the quoted part holds only characters the core accepts.
-      case $value in
-        '"'*)
-          if yamx__qend "$value"; then
-            yamx__ascii "$yamx__after" "$lineno"
-            yamx__utf8text "$yamx__scalar" || yamx__fail "$lineno" E_CHARACTER 'unsupported character'
-          fi ;;
-        *) yamx__ascii "$value" "$lineno" ;;
-      esac
-    fi
-    case $value in '' | '#'*)
-      pending=1 pdepth=$depth pkey=$key pline=$lineno
-      continue ;;
-    esac
-    yamx__emptykind "$value"
-    if [ -n "$yamx__ek" ]; then
-      yamx__node "$depth" "$yamx__ek" "$key" '' "$lineno"
-    else
-      yamx__lex "$value"
-      yamx__leaf "$depth" "$key" "$yamx__lexed" "$lineno"
-    fi
-  done < "$yamx__file"
+# YAM(B): lines, with the kinds of open collections by depth. The state
+# across lines is these locals, which yamx__bline sees.
+yamx__scan_B() {
+  local pending='' pdepth pkey pline open=0 rootempty=''
+  yamx__lines yamx__bline "$yamx__ctrl"
   [ -z "$pending" ] || yamx__fail "$pline" E_SYNTAX 'missing child collection'
-  [ "$count" -gt 0 ] || yamx__fail 1 E_EMPTY 'expected a collection'
+}
+yamx__bline() {
+  local lineno=$2 text ind body nonascii='' ilen depth kind key value layout
+  yamx__rtrim "$1"
+  text=$yamx__out
+  ind=${text%%[! ]*}
+  body=${text#"$ind"}
+  case $body in *[$yamx__high]*) nonascii=1 ;; esac
+  case $body in '' | '#'*)
+    [ -z "$nonascii" ] || yamx__ascii "$body" "$lineno"
+    return ;;
+  esac
+  ilen=${#ind}
+  # 32 levels indent 62 spaces.
+  [ "$ilen" -lt 64 ] || yamx__fail "$lineno" E_DEPTH 'maximum depth is 32'
+  [ $((ilen % 2)) -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'expected two-space indentation'
+  depth=$((ilen / 2 + 1))
+  case $body in - | '- '*) kind=seq ;; *) kind=map ;; esac
+  if [ -z "$yamx__root" ]; then
+    [ "$ilen" -eq 0 ] || yamx__fail "$lineno" E_SYNTAX 'root must start at column 1'
+    if yamx__emptykind "$body"; then
+      yamx__node 0 "$yamx__ek" '' '' "$lineno"
+      rootempty=1
+      return
+    fi
+    yamx__node 0 "$kind" '' '' "$lineno"
+    yamx__L_0=$kind
+    open=0
+  elif [ -n "$rootempty" ]; then
+    yamx__fail "$lineno" E_SYNTAX 'content after an empty root'
+  fi
+  if [ -n "$pending" ]; then
+    [ "$depth" -eq $((pdepth + 1)) ] || yamx__fail "$lineno" E_SYNTAX 'expected an indented child collection'
+    yamx__node "$pdepth" "$kind" "$pkey" '' "$pline"
+    shc_set "yamx__L_$pdepth" "$kind"
+    open=$pdepth
+    pending=
+  elif [ "$depth" -gt $((open + 1)) ]; then
+    yamx__fail "$lineno" E_SYNTAX 'unexpected indentation'
+  fi
+  open=$((depth - 1))
+  shc_get layout "yamx__L_$open"
+  [ "$layout" = "$kind" ] || yamx__fail "$lineno" E_SYNTAX 'mixed collection kinds'
+  yamx__at=$lineno yamx__nonascii=$nonascii
+  yamx__entry "$body"
+  key=$yamx__key value=$yamx__value
+  if [ -n "$nonascii" ]; then
+    # Everything after a closing quote, or the whole value, stays ASCII,
+    # and the quoted part holds only characters the core accepts.
+    case $value in
+      '"'*)
+        if yamx__qend "$value"; then
+          yamx__ascii "$yamx__after" "$lineno"
+          yamx__utf8text "$yamx__scalar" || yamx__fail "$lineno" E_CHARACTER 'unsupported character'
+        fi ;;
+      *) yamx__ascii "$value" "$lineno" ;;
+    esac
+  fi
+  case $value in '' | '#'*)
+    pending=1 pdepth=$depth pkey=$key pline=$lineno
+    return ;;
+  esac
+  if yamx__emptykind "$value"; then
+    yamx__node "$depth" "$yamx__ek" "$key" '' "$lineno"
+  else
+    yamx__lex "$value"
+    yamx__leaf "$depth" "$key" "$yamx__lexed" "$lineno"
+  fi
 }
 # @balanced-end
 
 # @minimal-begin
-# YAM(M): a flat mapping of key: "..." lines, with no \ or " inside.
-yamx__scan_m() {
-  local line key value inner lineno=0 eof='' ifs=$IFS
-  while :; do
-    if IFS= read -r line; then :; else
-      [ -n "$line" ] || break
-      eof=1
-    fi
-    lineno=$((lineno + 1))
-    case $line in *[$yamx__ctrl$yamx__high]*) yamx__fail "$lineno" E_CHARACTER 'unsupported byte' ;; esac
-    [ -z "$eof" ] || yamx__fail "$lineno" E_NEWLINE 'expected a final LF'
-    yamx__linecap "$line" "$lineno"
-    case $line in *': "'*'"') ;; *) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
-    IFS=:
-    set -- ${line}x
-    key=$1
-    shift
-    value=:$*
-    IFS=$ifs
-    value=${value%x}
-    case $value in ': "'*'"') ;; *) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
-    inner=${value#': "'}
-    inner=${inner%'"'}
-    case $inner in *'"'* | *'\'*) yamx__fail "$lineno" E_SYNTAX 'expected key: "value" without \ or " inside' ;; esac
-    yamx__plainkey "$key" || yamx__fail "$lineno" E_KEY 'unsupported key'
-    [ "$lineno" -gt 1 ] || yamx__node 0 map '' '' 1
-    yamx__leaf 1 "$key" "\"$inner\"" "$lineno"
-  done < "$yamx__file"
-  [ "$lineno" -gt 0 ] || yamx__fail 1 E_EMPTY 'expected a collection'
+# YAM(M): a flat mapping of key: "..." lines, with no \ or " inside. The
+# rules look at the text after the first colon, then the key before it.
+yamx__scan_M() { yamx__lines yamx__mline "$yamx__ctrl$yamx__high"; }
+shc_matcher yamx__mline '${1#*:}' <<'RULES'
+' "'*'"'*'"' | ' "'*'\'*'"'   => yamx__fail "$2" E_SYNTAX 'expected key: "value" without \ or " inside'
+' "'*'"'                       => yamx__mentry "${1%%:*}" "${1#*: }" "$2"
+*                              => yamx__fail "$2" E_SYNTAX 'expected key: "value" without \ or " inside'
+RULES
+yamx__mentry() {
+  yamx__plainkey "$1" || yamx__fail "$3" E_KEY 'unsupported key'
+  [ -n "$yamx__root" ] || yamx__node 0 map '' '' 1
+  yamx__leaf 1 "$1" "$2" "$3"
 }
 # @minimal-end
 
 # Pass 1 (mode check, run in a subshell) checks the document; pass 2 (emit)
 # runs only for an accepted one and prints its records.
 yamx__scan() {
-  yamx__mode=$1 yamx__top=0 yamx__seg_ready=
-  case $yamx__profile in
-# @minimal-begin
-    M) yamx__scan_m ;;
-# @minimal-end
-# @balanced-begin
-    B) yamx__scan_b ;;
-# @balanced-end
-  esac
+  yamx__mode=$1 yamx__top=0 yamx__seg_ready='' yamx__root=''
+  "yamx__scan_$yamx__profile"
+  [ -n "$yamx__root" ] || yamx__fail 1 E_EMPTY 'expected a collection'
 }
 
 # The built-in raw resolver: scalars are their own values, and only scalar
@@ -959,7 +976,7 @@ yamx__gen() {
   yamx__mode=$1 yamx__top=0 yamx__count=0 yamx__last=0 yamx__saved=
   yamx__S_0=
   while [ "$d" -le 32 ]; do
-    eval "yamx__P_$d=\$p"
+    shc_set "yamx__P_$d" "$p"
     p="$p  "
     d=$((d + 1))
   done
@@ -972,6 +989,23 @@ yamx__gen() {
   fi
 }
 
+# A record's depth: decimal, from 0 to 32.
+shc_matcher yamx__gdepth '$1' <<'RULES'
+'' | 0?* | *[!0-9]*     => yamx__fail "$yamx__line" E_SYNTAX 'expected a decimal depth'
+? | [12]? | 3[012]      => return 0
+*                       => yamx__fail "$yamx__line" E_DEPTH 'maximum depth is 32'
+RULES
+
+# Which record kinds go where: the subject is PLACE:PROFILE:KIND, where PLACE
+# is root or the parent's kind. The resolver judges every other kind.
+shc_matcher yamx__gkind '$1:$yamx__profile:$2' <<'RULES'
+root:?:map | root:B:seq       => return 0
+root:M:seq                    => yamx__fail "$yamx__line" E_SYNTAX 'the YAM(M) root is a map'
+root:*                        => yamx__fail "$yamx__line" E_SYNTAX 'expected one root collection'
+map:M:map | map:M:seq         => yamx__fail "$yamx__line" E_SYNTAX 'YAM(M) values are scalars'
+*                             => return 0
+RULES
+
 yamx__grecord() {
   # An add-on's writer (yamx-json.sh) takes the checked records instead.
   if [ "$yamx__mode" = write ] && [ -n "${yamx__write-}" ]; then
@@ -980,19 +1014,17 @@ yamx__grecord() {
   fi
   local depth=$1 kind=$2 key=$3 value=$4 at=$yamx__line container='' ptype written='' scalar='' r
   if [ "$yamx__mode" = check ]; then
-    case $depth in 0 | [1-9]*) ;; *) yamx__fail "$at" E_SYNTAX 'expected a decimal depth' ;; esac
-    case $depth in *[!0-9]*) yamx__fail "$at" E_SYNTAX 'expected a decimal depth' ;; esac
-    [ ${#depth} -le 2 ] && [ "$depth" -le 32 ] || yamx__fail "$at" E_DEPTH 'maximum depth is 32'
+    yamx__gdepth "$depth"
     [ -n "$kind" ] || yamx__fail "$at" E_SYNTAX 'expected a record kind'
   fi
   case $kind in map | seq) container=1 ;; esac
   if [ "$yamx__count" -eq 0 ]; then
     if [ "$yamx__mode" = check ]; then
-      [ "$depth" -eq 0 ] && [ -n "$container" ] && [ -z "$key" ] || yamx__fail "$at" E_SYNTAX 'expected one root collection'
-      [ "$yamx__profile" != M ] || [ "$kind" = map ] || yamx__fail "$at" E_SYNTAX 'the YAM(M) root is a map'
+      [ "$depth" -eq 0 ] && [ -z "$key" ] || yamx__fail "$at" E_SYNTAX 'expected one root collection'
+      yamx__gkind root "$kind"
     fi
   else
-    eval "ptype=\${yamx__T_$((depth > 0 ? depth - 1 : 0))-}"
+    shc_get ptype "yamx__T_$((depth > 0 ? depth - 1 : 0))"
     if [ "$yamx__mode" = check ]; then
       [ "$depth" -gt 0 ] && [ "$depth" -le $((yamx__last + 1)) ] || yamx__fail "$at" E_SYNTAX 'missing parent collection'
       case $ptype in map | seq) ;; *) yamx__fail "$at" E_SYNTAX 'missing parent collection' ;; esac
@@ -1004,7 +1036,7 @@ yamx__grecord() {
       yamx__fail "$at" E_KEY 'sequence items have no key'
     fi
     if [ "$yamx__mode" = check ]; then
-      [ "$yamx__profile" != M ] || [ -z "$container" ] || yamx__fail "$at" E_SYNTAX 'YAM(M) values are scalars'
+      yamx__gkind "$ptype" "$kind"
       [ "$ptype" != map ] || yamx__dupcheck $((depth - 1)) "$key" "$at"
     fi
   fi
@@ -1026,7 +1058,7 @@ yamx__grecord() {
       yamx__fail "$at" E_LENGTH "lines are limited to $yamx__maxline bytes"
     yamx__close "$depth"
   fi
-  eval "yamx__T_$depth=\$kind"
+  shc_set "yamx__T_$depth" "$kind"
   yamx__count=$((yamx__count + 1)) yamx__last=$depth
   if [ "$yamx__mode" = write ]; then
     yamx__flush "$depth"
@@ -1043,7 +1075,7 @@ yamx__flush() {
   [ "$yamx__sdepth" -gt 0 ] || [ -n "$empty" ] || return 0
   prefix=
   if [ "$yamx__sdepth" -gt 0 ]; then
-    eval "prefix=\$yamx__P_$yamx__sdepth"
+    shc_get prefix "yamx__P_$yamx__sdepth"
     if [ -n "$yamx__skey" ]; then prefix=$prefix$yamx__skey:; else prefix=$prefix-; fi
   fi
   if [ -n "$yamx__scontainer" ]; then

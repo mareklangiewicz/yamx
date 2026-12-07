@@ -67,15 +67,21 @@ shc_rules args '$1' <<'RULES'
 -*            => echo "unknown option: $1" >&2; return 2
 *             => break
 RULES
-shc_define parse_args "  while [ \$# -gt 0 ]; do
-$shc_out
+shc_splice parse_args <<'CODE'
+  while [ $# -gt 0 ]; do
+  @rules
     shift
   done
-  rest=\$*"
+  rest=$*
+CODE
 verbose= name= rest=
 parse_args --verbose --name="it's x" -- a b
 check 'argument scanner' "$verbose|$name|$rest" "1|it's x|a b"
 check 'scanner rejects' "$(parse_args --bogus 2>&1; echo $?)" 'unknown option: --bogus
 2'
+
+check 'spliced show' "$(shc_show parse_args | sed -n '/^parse_args()/,$p' | sed -n '2p;4p')" '  while [ $# -gt 0 ]; do
+      --verbose) verbose=1 ;;'
+check 'table registry' "$shc_tables" 'kind args'
 
 [ "$fails" -eq 0 ] && echo 'ALL PASS'

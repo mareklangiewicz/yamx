@@ -21,19 +21,11 @@ yamx_json() (
     printf 'E_IO: source yamx.sh before yamx-json.sh\n' >&2
     exit 2
   fi
-  sep='|'
-  rs='
-' # LF
-  while [ "$#" -gt 1 ]; do
-    case $1 in
-      --sep) sep=$2 ;;
-      --rs) rs=$2 ;;
-      --) shift; break ;;
-      *) break ;;
-    esac
-    shift 2
-  done
-  if [ "$#" -ne 1 ]; then
+  # The core's options; this add-on takes only --sep and --rs.
+  profile='' sep='|' rs=$yamx__lf resolver=''
+  yamx__options 1 "$@"
+  shift "$yamx__nopt"
+  if [ "$#" -ne 1 ] || [ -n "$profile$resolver" ]; then
     printf 'usage: yamx_json [--sep C] [--rs C] FILE|-\n' >&2
     exit 2
   fi
@@ -94,18 +86,19 @@ yamx__json_record() {
       bool) value=$yamx__jvalue ;;
       *) yamx__escape "$yamx__jvalue"; value="\"$yamx__out\"" ;;
     esac
-    eval "line=\$yamx__J_$yamx__jdepth"
+    shc_get line "yamx__J_$yamx__jdepth"
     # Keys are plain or quoted text without " or \, so they need no escapes.
     [ -z "$yamx__jkey" ] || line="$line\"$yamx__jkey\": "
     line=$line$value
     if [ -n "$children" ]; then
-      eval "yamx__O_$yamx__jdepth=\$yamx__jkind"
+      shc_set "yamx__O_$yamx__jdepth" "$yamx__jkind"
       printf '%s\n' "$line" 2> /dev/null || yamx__io 'cannot write output'
     else
       d=$((yamx__jdepth - 1))
       while [ "$d" -ge "$next" ]; do
         printf '%s\n' "$line" 2> /dev/null || yamx__io 'cannot write output'
-        eval "line=\$yamx__J_$d close=\$yamx__O_$d"
+        shc_get line "yamx__J_$d"
+        shc_get close "yamx__O_$d"
         if [ "$close" = map ]; then line="$line}"; else line="$line]"; fi
         d=$((d - 1))
       done
@@ -116,7 +109,7 @@ yamx__json_record() {
     # The indentation by depth: two spaces per level.
     d=0 line=
     while [ "$d" -le 32 ]; do
-      eval "yamx__J_$d=\$line"
+      shc_set "yamx__J_$d" "$line"
       line="$line  "
       d=$((d + 1))
     done

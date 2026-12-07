@@ -23,8 +23,10 @@
 #   musl's dash reads as a literal inside brackets (yamx #31): write
 #   literals quoted, and keep byte classes in variables ([$class]);
 # - shc_show NAME prints a table and the code made from it;
-# - shc_rules gives the case text alone, to splice into a larger function
-#   (see the argument scanner in README.md).
+# - shc_rules gives the case text alone, and shc_splice puts it into a
+#   larger function (see the argument scanner in probe.sh);
+# - shc_tables lists every table, so a lint step can check the code made
+#   from each (ShellCheck cannot see actions inside a heredoc).
 #
 # Trust boundary: the three evals below (set, get and define by name) are the
 # only ones. Each takes a name that passed shc_name and text the program
@@ -36,15 +38,18 @@ shc_name() {
   case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) return 1 ;; esac
 }
 
-# Set the variable named $1 to $2.
+# Set the variable named $1 to $2. shc_set and shc_get repeat shc_name's
+# case: they run once per node in a parser, and in Bash a function call
+# costs about five times the check (measured).
 shc_set() {
-  shc_name "$1" || { shc__error "not a name: $1"; return 2; }
+  case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $1"; return 2 ;; esac
   eval "$1=\$2"
 }
 
 # Set the variable named $1 to the value of the variable named $2.
 shc_get() {
-  if ! shc_name "$1" || ! shc_name "$2"; then shc__error "not a name: $1 $2"; return 2; fi
+  case $1 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $1"; return 2 ;; esac
+  case $2 in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) shc__error "not a name: $2"; return 2 ;; esac
   eval "$1=\${$2-}"
 }
 
@@ -118,6 +123,7 @@ shc_rules() {
     $shc__pat) $shc__act ;;"
   done
   shc_set "shc_table_$1" "$shc__table"
+  shc_tables="${shc_tables-}${shc_tables:+ }$1"
   shc_out="  case $2 in$shc__arms
   esac"
 }
@@ -127,6 +133,30 @@ shc_matcher() {
   shc_rules "$1" "$2" || return
   shc_define "$1" "$shc_out"
 }
+
+# Define function $1 from the code on standard input, where a line that is
+# @rules alone stands for the case statement of the last shc_rules, indented
+# as far as @rules is: a table spliced into a larger function, such as a
+# loop over arguments. The code is a quoted heredoc too, so it needs no
+# escapes.
+shc_splice() {
+  [ -z "${ZSH_VERSION-}" ] || emulate -L sh
+  shc__code=''
+  while IFS= read -r shc__line || [ -n "$shc__line" ]; do
+    shc__ind=${shc__line%%[! ]*}
+    if [ "${shc__line#"$shc__ind"}" = @rules ]; then
+      shc__s=$shc_out shc__line=
+      while :; do
+        shc__line=$shc__line$shc__ind${shc__s%%"$shc__nl"*}
+        case $shc__s in *"$shc__nl"*) shc__s=${shc__s#*"$shc__nl"} shc__line=$shc__line$shc__nl ;; *) break ;; esac
+      done
+    fi
+    shc__code=$shc__code${shc__code:+$shc__nl}$shc__line
+  done
+  shc_define "$1" "$shc__code"
+}
+shc__nl='
+'
 
 # Print the rule table behind function $1 and the code made from it.
 shc_show() {

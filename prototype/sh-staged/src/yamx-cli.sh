@@ -15,8 +15,9 @@
 LC_ALL=C
 export LC_ALL
 
+synopsis='sh yamx-cli.sh [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-'
 usage() {
-  printf 'usage: sh yamx-cli.sh [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-\n' >&2
+  printf 'usage: %s\n' "$synopsis" >&2
   [ -z "$1" ] || printf '%s\n' "$1" >&2
   exit 2
 }
@@ -39,29 +40,16 @@ done
 # shellcheck source=/dev/null
 . "$directory/yamx-json.sh"
 
-profile=B
-resolver=
-sep='|'
-rs='
+# The core's option scanner; the operation checks profile, sep and rs.
+profile=B resolver='' sep='|' rs='
 ' # LF
-while [ "$#" -gt 2 ]; do
-  case $1 in
-    --profile) profile=$2 ;;
-    --resolver) resolver=$2 ;;
-    --sep) sep=$2 ;;
-    --rs) rs=$2 ;;
-    *) break ;;
-  esac
-  shift 2
-done
+yamx__options 2 "$@"
+# shellcheck disable=SC2154 # set by yamx__options
+shift "$yamx__nopt"
 [ "$#" -eq 2 ] || usage ''
 operation=$1
 file=$2
 case $operation in validate|parse|generate|json) ;; *) usage '' ;; esac
-case $profile in M|B) ;; *) usage "unknown profile: $profile" ;; esac
-yamx__sep "$sep" || usage 'unsupported separator'
-yamx__rs "$rs" || usage 'unsupported record terminator'
-case $operation in generate|json) [ -n "$resolver" ] || usage "$operation requires --resolver" ;; esac
 case $resolver in
   ''|raw|typed) ;;
   */*)
@@ -82,11 +70,13 @@ case $resolver in
     resolver=yamx_cli ;;
   *) usage "unknown resolver: $resolver" ;;
 esac
+# The operation reports usage errors with the CLI's synopsis.
+# shellcheck disable=SC2034 # read by yamx__main
+yamx__usage=$synopsis
+entry=yamx_$operation
 if [ "$operation" = json ]; then
-  yamx__json_document --profile "$profile" --resolver "$resolver" "$file"
-elif [ -n "$resolver" ]; then
-  # No unquoted expansions: native zsh does not split words.
-  yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" --resolver "$resolver" "$file"
-else
-  yamx_"$operation" --profile "$profile" --sep "$sep" --rs "$rs" "$file"
+  [ -n "$resolver" ] || usage 'json requires --resolver'
+  entry=yamx__json_document
 fi
+# An empty --resolver is none.
+"$entry" --profile "$profile" --sep "$sep" --rs "$rs" --resolver "$resolver" "$file"
