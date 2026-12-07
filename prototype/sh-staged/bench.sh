@@ -16,7 +16,8 @@
 # must be byte-identical to src's (PARSE=0 skips it).
 # Writes OUTDIR/results.tsv (workload, shell, implementation, rep, ms,
 # status) and OUTDIR/summary.md. Exit 1 if a run fails or outputs differ.
-# IMPLS (default: src r3 r4 r4-nofresh r4-adaptive) and WORKLOADS narrow it.
+# IMPLS (default: src r3 r4 r4-nofresh r4-adaptive r3-adaptive) and
+# WORKLOADS narrow it.
 # shellcheck shell=sh disable=SC2016,SC2154
 # SC2016: workload lines are code for eval; SC2154: now and timing_source
 # come from timing.sh.
@@ -28,7 +29,7 @@ here=prototype/sh-staged
 . "./$here/timing.sh"
 out=$1 sh=$2 catalog=${3-}
 REPS=${REPS:-2} PARSE=${PARSE:-1}
-IMPLS=${IMPLS:-src r3 r4 r4-nofresh r4-adaptive}
+IMPLS=${IMPLS:-src r3 r4 r4-nofresh r4-adaptive r3-adaptive}
 WORKLOADS=${WORKLOADS:-catalog numkeys backslash escquote trailing nescape startup}
 mkdir -p "$out/data" || exit 2
 # shellcheck disable=SC2086 # IMPLS is a list

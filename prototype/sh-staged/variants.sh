@@ -11,6 +11,8 @@
 #              operation starts, so no local is fresh (claims.sh, claim 3)
 # r4-adaptive  r4, with main's adaptive duplicate buckets (coarse, then fine
 #              past 32 keys) in place of round 3's always-fine ones
+# r3-adaptive  r3, with the same buckets: r3-adaptive against r4-adaptive is
+#              round 4's own cost, apart from the buckets
 # shellcheck shell=sh
 set -eu
 here=prototype/sh-staged
@@ -18,7 +20,7 @@ here=prototype/sh-staged
 [ "$#" -ge 1 ] || { echo 'usage: sh prototype/sh-staged/variants.sh OUTDIR [NAME...]' >&2; exit 2; }
 out=$1
 shift
-[ "$#" -gt 0 ] || set -- src r3 r4 r4-nofresh r4-adaptive
+[ "$#" -gt 0 ] || set -- src r3 r4 r4-nofresh r4-adaptive r3-adaptive
 files='yamx.sh yamx-typed.sh yamx-json.sh yamx-cli.sh'
 
 copy() { # copy DIR NAME: the four files of DIR into OUT/NAME
@@ -54,14 +56,16 @@ for v do
         END { if (!done) exit 1 }' "$here/src/yamx.sh" > "$out/r4-nofresh/yamx.sh"
       # The assignments must be code, not part of the comment.
       grep -A 1 '^  # variants.sh: no fresh locals.$' "$out/r4-nofresh/yamx.sh" | grep -q '^  [A-Za-z_][A-Za-z0-9_]*= ' || { echo 'r4-nofresh: assignments not inserted' >&2; exit 1; } ;;
-    r4-adaptive)
-      copy "$here/src" r4-adaptive
+    r3-adaptive | r4-adaptive)
+      base=${v%-adaptive}
+      sh "$0" "$out" "$base"
+      [ "$base" = "$v" ] || cp -R "$out/$base" "$out/$v"
       {
         printf '\n# variants.sh: main'"'"'s duplicate buckets.\n'
         function_of src/yamx.sh yamx__dupcheck
         function_of src/yamx.sh yamx__close
-      } >> "$out/r4-adaptive/yamx.sh"
-      grep -q '_n=1' "$out/r4-adaptive/yamx.sh" || { echo 'r4-adaptive: no adaptive dupcheck found in src/yamx.sh' >&2; exit 1; } ;;
+      } >> "$out/$v/yamx.sh"
+      grep -q '_n=1' "$out/$v/yamx.sh" || { echo "$v: no adaptive dupcheck found in src/yamx.sh" >&2; exit 1; } ;;
     *) printf 'unknown variant: %s\n' "$v" >&2; exit 2 ;;
   esac
 done
