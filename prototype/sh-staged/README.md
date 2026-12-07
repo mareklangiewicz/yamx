@@ -395,6 +395,17 @@ catalog parse byte-identical. Catalog typed validate, fastest of two, s:
 The artifacts hold the other workloads (catalog parse, numbered keys, the
 hostile lines, startup).
 
+**Run 47852296294** (commit e915bc9), all 19 jobs green, every claim
+PASS in every shell (claim 5: dash 185%, ash 192%, Bash 128%, zsh 169%;
+Alpine dash 145%, ash 205%). Runners differ: zsh validated the catalog
+with `src` in 13.7 s here and 28.5 s in the run above. Compare ratios
+within one run, never seconds across runs. The ratios repeat: round 4's
+own cost (`r4-adaptive`/`r3-adaptive`) is dash 1.24, Bash 1.24, ash 1.17,
+zsh 1.18 (above: 1.24, 1.25, 1.19, 1.25). The fine buckets' cost
+(`r4`/`r4-adaptive`) varies more with the runner, zsh 2.05 above and 3.87
+here. The `diverse` workload (8,000 varied keys) reproduces it without
+AM's catalog: dash 4.4x, Bash 2.4x, ash 8.6x, zsh 5.7x.
+
 **What was wrong, and what holds instead:**
 
 1. *Round 3's cost was "mostly the fine buckets".* It was all of it, in
