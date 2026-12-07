@@ -22,6 +22,8 @@ and Alpine's dash, with byte-identical output on AM's catalog, and costs
   `src/yamx.sh` holds a copy of the library between `@staged-begin` and
   `@staged-end`, as `scripts/distribute.mjs` would inline it.
 - `lint-tables.sh`: ShellCheck over the code every table compiles to.
+- `claims.sh`: the cost claims below, executable per shell (see
+  [Executable claims](#executable-claims-2026-12-07)).
 - `probe.sh`: checks the library itself (names, quoting, lint, order,
   `shc_show`, the argument scanner).
 
@@ -30,6 +32,7 @@ Run:
     dash prototype/sh-staged/probe.sh          # also bash, busybox ash; zsh: zsh -c 'emulate sh; . prototype/sh-staged/probe.sh'
     YAMX_DIR=prototype/sh-staged/src YAMX_IMPL=shell YAMX_SHELL=dash shellspec --format progress spec
     sh -c '. prototype/sh-staged/src/yamx.sh; . prototype/sh-staged/src/yamx-typed.sh; shc_show yamx_typed_from_scalar'
+    sh prototype/sh-staged/claims.sh            # idle machine, a few minutes; or name shells
 
 ## The design (v2)
 
@@ -310,6 +313,42 @@ once its handler's locals are not fresh; in Bash and zsh it costs about
 table. `yamx-json.sh`'s typed range repeats `yamx-typed.sh`'s writers;
 sharing them would make the JSON add-on need the typed file. Multi-line
 actions are still helpers.
+
+## Executable claims (2026-12-07)
+
+`claims.sh` turns this round's learnings into checks with thresholds, so a
+shell update that changes them fails instead of silently invalidating the
+numbers above. Each claim alternates its variants three times, keeps the
+fastest run of each, and reports UNSTABLE rather than PASS or FAIL when
+runs of one variant spread by more than 25% (or 20 ms): a loaded machine
+cannot pass for evidence. Exit status: 1 for a failed claim, 3 for an
+unstable one, 0 otherwise. The ranges below are from four runs on myxps
+(2026-12-07), about 4.5 minutes each for all four shells.
+
+| Claim | dash | ash | Bash | zsh |
+|---|---|---|---|---|
+| 1. a table costs what the same hand-written `case` does (≤ 120%) | 97–106% | 98% | 97–99% | 101–104% |
+| 2. `shc_set`/`shc_get`'s name check costs less than the call (< 200%) | 113–124% | 124–127% | 138–144% | 114–118% |
+| 2. a set/get call costs more than the `eval` it wraps (> 115%) | | | 140–145% | 155–161% |
+| 3. with 20,000 variables, locals get dearer (dash, ash, zsh: > 300%; Bash: < 150%) | 17–26x | 20–23x | 82–99% | 5.2–6.2x |
+| 3. a fresh local costs more with 20,000 variables (dash, ash: > 125%; Bash, zsh: ≤ 115%) | 216–235% | 144–151% | 90–105% | 96–103% |
+| 4. the core with no fresh locals (dash, ash: > 105% faster; Bash, zsh: ≤ 108%) | 118–121% | 113–115% | 98–100% | 96–101% |
+| 4. the core without the name check (≤ 115%) | 103–106% | 102–104% | 105–108% | 100–107% |
+
+Claim 3 is the mechanism under round 4's handler cost, found by shrinking
+it: stubbing the duplicate check removes most of the fresh-locals gap
+(13% → 2% on 5,000 entries), because its buckets are thousands of global
+variables. In dash, ash and zsh, every `local` costs more the more
+variables the shell holds; in dash and ash a fresh one costs about twice
+as much again. An empty micro-benchmark has no such variables, which is
+why one put the per-line handler at almost nothing. The lesson for the
+core: the duplicate buckets' variable count is a cost to every function
+call, not only to the duplicate check (`prototype/pure-shell-core` saw the
+same, 45x at 27,000 variables).
+
+Not covered: the suite run that pre-declaring names would need before
+adoption (dash's `local x` keeps the outer value), and BusyBox `date`,
+which lacks `%N`.
 
 ## What v2 alone did not do (round 3 above changes the first point)
 
