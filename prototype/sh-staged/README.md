@@ -166,7 +166,10 @@ library: 738 lines of code against 852, and 19 evals against 28.
   should (3 of them).
 - AM's catalog, typed validate: dash 7.4 → 11.1 s (+50%), Bash 28.1 →
   33.9 s (+20%), mostly the fine buckets; parse output is still
-  byte-identical.
+  byte-identical. *Corrected 2026-12-07 ([GitHub runs](#github-runs-and-corrected-assumptions-2026-12-07)):
+  all of it is the fine buckets, in every shell, through the number of
+  variables they create; round 3 with main's adaptive buckets runs within
+  3–12% of `src/` on the catalog.*
 - Hostile lines near the cap, 200 lines, validate, current → simplified:
 
   | | backslash runs | escaped quotes | trailing spaces | `\n` escapes | 16,000 numbered keys |
@@ -262,6 +265,10 @@ node, so it shows on the catalog and the numbered keys: on the catalog,
 +79% dash, +42% Bash and +62% zsh over round 3, and 2.5x, 1.7x and 3.5x
 over `src/`.
 
+*Superseded by [GitHub runs](#github-runs-and-corrected-assumptions-2026-12-07):
+the split below was measured on top of round 3's fine buckets, which make
+every call and local dearer; round 4's own cost is +19–25%.*
+
 **Where round 4's cost goes** (catalog validate, one run each, a later
 session; round 4 is r4, and "r3 hot path" is round 3's own `yamx__dupcheck`,
 `yamx__close`, `yamx__path`, `yamx__segment` and `yamx__node` sourced over it):
@@ -305,9 +312,9 @@ empty for them. The cheapest form for round 4 alone is one line: declare
 the handler's names in `yamx__scan_B`. The general form is one list of
 names set empty in `yamx__main`.
 
-**Decision for Marek:** the shared line loop costs nothing in dash and ash
-once its handler's locals are not fresh; in Bash and zsh it costs about
-10% and 5%. The eval-free core is the larger cost, in zsh most of all.
+**Decision for Marek:** *superseded, see
+[GitHub runs](#github-runs-and-corrected-assumptions-2026-12-07): the
+buckets are the decision; round 4's own cost is +19–25%.*
 
 **Not done:** `yamx__writtenkey` stays code: its two rules don't form a
 table. `yamx-json.sh`'s typed range repeats `yamx-typed.sh`'s writers;
@@ -346,9 +353,71 @@ core: the duplicate buckets' variable count is a cost to every function
 call, not only to the duplicate check (`prototype/pure-shell-core` saw the
 same, 45x at 27,000 variables).
 
-Not covered: the suite run that pre-declaring names would need before
-adoption (dash's `local x` keeps the outer value), and BusyBox `date`,
-which lacks `%N`.
+| 5. on the same document, always-fine duplicate buckets cost more than main's adaptive ones (dash, ash, zsh: > 130%; Bash: > 115%) | 170% | 181% | 125% | 175% |
+
+Claims 4 and 5 run on 4,000 keys that vary in first letter, length and
+ending, as the catalog's do. The first version used keys alike (`app-1`,
+`app-2`...), which fill few duplicate buckets either way: on it, claim 5
+showed nothing (96–122%) at any size up to 16,000 keys. `CLAIMS='4 5'`
+runs a subset. Claim 5's numbers are from one local run.
+
+Formerly not covered, now checked on GitHub: the suite with every name
+pre-declared (variant `r4-nofresh`, passes in dash, Bash, zsh, Alpine's
+dash and BusyBox ash), and BusyBox `date` (timing.sh falls back to
+`/proc/uptime`).
+
+## GitHub runs and corrected assumptions (2026-12-07)
+
+`.github/workflows/sh-staged.yml` runs on every push to this branch, one
+runner per job, so jobs never share a CPU: lint (pinned ShellCheck, the
+table lint, the probe in four shells); the shared suite for `r4`,
+`r4-nofresh` and `r4-adaptive` in dash, Bash and zsh; Alpine (the suite for
+each variant in musl dash and BusyBox ash, the probe, the claims); the
+claims and `bench.sh` on one runner per shell, with AM's catalog pinned to
+commit `4042d5d`. A run takes about 20 minutes, most of it zsh's bench.
+
+`variants.sh` builds the implementations compared: `src` (main's),
+`r3` (from history), `r4`, `r4-nofresh` (every local's name set empty when an
+operation starts), and `r4-adaptive` and `r3-adaptive` (main's adaptive
+duplicate buckets, coarse and then fine past 32 keys, in place of round
+3's always-fine ones).
+
+**Run 47843527059** (commit b1c0727), all 19 jobs green, every variant's
+catalog parse byte-identical. Catalog typed validate, fastest of two, s:
+
+| Shell | src | r3 | r4 | r4-nofresh | r4-adaptive | r3-adaptive |
+|---|---|---|---|---|---|---|
+| dash | 3.52 | 5.39 | 10.27 | 5.95 | 4.58 | 3.70 |
+| Bash | 19.56 | 25.96 | 35.52 | 35.55 | 25.12 | 20.06 |
+| BusyBox ash | 5.14 | 7.47 | 16.78 | 12.81 | 6.47 | 5.42 |
+| zsh | 28.52 | 45.63 | 81.69 | 81.34 | 39.93 | 31.87 |
+
+The artifacts hold the other workloads (catalog parse, numbered keys, the
+hostile lines, startup).
+
+**What was wrong, and what holds instead:**
+
+1. *Round 3's cost was "mostly the fine buckets".* It was all of it, in
+   every shell: `r3-adaptive` is within 3–12% of `src`. The caps cost
+   nothing measurable on real data; they cost on hostile near-cap lines
+   only (trailing spaces 4x, `\n` escapes 1.8x, as round 3 reported).
+2. *Round 4 costs +40–80%, in the eval-free core and the per-line
+   handler.* That split was measured on top of the fine buckets, which make
+   every call and every local dearer (claim 3). Round 4's own cost,
+   `r4-adaptive` against `r3-adaptive`: dash +24%, Bash +25%, ash +19%,
+   zsh +25%.
+3. *Pre-declaring names is the fix for the handler.* It helps only dash and
+   ash, and mainly because the fine buckets made fresh locals dear:
+   `r4-nofresh` (dash 5.95 s) is slower than `r4-adaptive` (4.58 s).
+4. *A synthetic catalog stands in for the real one.* Only if its keys vary
+   as the catalog's do (claims 4 and 5, `bench.sh`'s `diverse` workload).
+5. *Bash does not mind many variables* (claim 3) and still pays 1.4x for
+   the fine buckets: another mechanism, not yet identified.
+
+So the decision for adoption is the duplicate buckets: round 3's
+always-fine ones were a simplification with a large cost, and main's
+adaptive ones are the faster design in every shell. Round 4 on top of
+them costs about a quarter.
 
 ## What v2 alone did not do (round 3 above changes the first point)
 

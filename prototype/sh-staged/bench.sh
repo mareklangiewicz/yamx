@@ -9,6 +9,7 @@
 # every implementation in turn; the fastest run counts. Workloads:
 #   catalog           AM's catalog (1.77 MB, 48,130 lines)
 #   numkeys           16,000 numbered keys in one mapping
+#   diverse           8,000 keys that vary as the catalog's do
 #   backslash, escquote, trailing, nescape
 #                     200 lines near the 1,024-byte cap
 #   startup           20 runs on a one-line file
@@ -30,7 +31,7 @@ here=prototype/sh-staged
 out=$1 sh=$2 catalog=${3-}
 REPS=${REPS:-2} PARSE=${PARSE:-1}
 IMPLS=${IMPLS:-src r3 r4 r4-nofresh r4-adaptive r3-adaptive}
-WORKLOADS=${WORKLOADS:-catalog numkeys backslash escquote trailing nescape startup}
+WORKLOADS=${WORKLOADS:-catalog numkeys diverse backslash escquote trailing nescape startup}
 mkdir -p "$out/data" || exit 2
 # shellcheck disable=SC2086 # IMPLS is a list
 sh "$here/variants.sh" "$out/impl" $IMPLS || exit 2
@@ -45,6 +46,15 @@ run=$(printf '%480s' '')
 # shellcheck disable=SC2034 # used by the gen code below, through eval
 bs=$(printf '%s' "$run" | sed 's/ /\\\\/g') eq=$(printf '%s' "$run" | sed 's/ /\\"/g') nl=$(printf '%s' "$run" | sed 's/ /\\n/g')
 gen numkeys 16000 'printf "key_%s: x\n" $((i + 1))'
+# 8,000 keys that vary as the catalog's do (first letter, length, ending).
+awk 'BEGIN {
+  srand(7); a = "abcdefghijklmnopqrstuvwxyz0123456789-"
+  for (i = 0; i < 8000; i++) {
+    len = 4 + int(rand() * 16); k = substr(a, 1 + int(rand() * 26), 1)
+    for (j = 1; j < len; j++) k = k substr(a, 1 + int(rand() * 37), 1)
+    if (k in seen) { i--; continue }
+    seen[k] = 1; printf "%s: x\n", k
+  } }' > "$data/diverse.yaml"
 gen backslash 200 'printf "k%s: \"%s\"\n" $i "$bs"'
 gen escquote 200 'printf "k%s: \"%s\"\n" $i "$eq"'
 gen nescape 200 'printf "k%s: \"%s\"\n" $i "$nl"'
