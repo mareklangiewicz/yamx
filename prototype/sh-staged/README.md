@@ -259,19 +259,52 @@ node, so it shows on the catalog and the numbered keys: on the catalog,
 +79% dash, +42% Bash and +62% zsh over round 3, and 2.5x, 1.7x and 3.5x
 over `src/`.
 
-**Where round 4's cost goes** (dash, catalog validate, one run each in a
-later session, when round 3 took 11.0 s and round 4 19.8 s): round 3's B
-loop in place of `yamx__lines` + `yamx__bline` saves 3.3 s, `eval` in the
-hot path (r4h) 2.8 s, and the old `emptykind` nothing measurable. All of them
-together, with the `shc_code_*`/`shc_table_*` variables unset, run in 13.2 s,
-so about 2 s is not attributed. A micro-benchmark had put the per-line
-call at 0.02 s per 10,000 lines; on the real loop it costs far more, so the
-earlier reading of the xtrace count was wrong.
+**Where round 4's cost goes** (catalog validate, one run each, a later
+session; round 4 is r4, and "r3 hot path" is round 3's own `yamx__dupcheck`,
+`yamx__close`, `yamx__path`, `yamx__segment` and `yamx__node` sourced over it):
 
-**Decision for Marek:** the two costly simplifications are the shared line
-loop (M and B in one loop with per-line handlers) and the eval-free core.
-Reverting either one keeps the rest of round 4 and gets back about a third
-of the cost each.
+| Shell | round 3 | r4 | r4 + r3 hot path | r4 + r3 hot path + r3 B loop |
+|---|---|---|---|---|
+| dash | 10.7 | 19.8 | 14.0 | 10.7 |
+| Bash | 32.9 | 46.6 | 37.4 | 32.3 |
+| zsh | 79.7 | 125–135 | 85.5 | 77.2 |
+
+So all of round 4's cost is in two changes, and every new table costs
+nothing measurable: the eval-free hot path (dash 5.8 s, Bash 9.2 s, zsh
+about 45 s: each `shc_set`/`shc_get` is a call plus an `eval`, where round 3
+often set two variables in one `eval`), and the per-line handler (dash 3.3 s,
+Bash 4.5 s, zsh about 6 s). Unsetting the `shc_code_*`/`shc_table_*`
+variables, or adding round 4's extra 23 variables and 9 functions to round 3,
+moves dash by at most 1 s.
+
+**dash and ash: fresh locals are the handler's cost.** Measured, not checked
+in dash's source: a `local` that creates a variable no caller has (a "fresh"
+local) costs far more than one that shadows an existing variable, once real
+work runs under it. `yamx__bline` with fresh locals: 16.5 s; the same handler
+when `yamx__scan_B` has already declared those names: 12.9 s, slightly
+faster than round 3's inline loop (13.2 s). Not from the call itself (an
+empty function with the same 11 locals, 0.3–0.8 s), nor the count (11 locals
+of which 4 are fresh dummies: 13.8 s), nor page faults, nor glibc's tcache
+(`tcache_count=16`: no change). The same holds in every version: setting
+every name that any `local` declares to empty before the operation starts
+gives, on catalog validate:
+
+| | src | round 3 | round 4 |
+|---|---|---|---|
+| dash | 7.18 → 6.25 (−13%) | 10.51 → 7.71 (−27%) | 19.81 → 14.39 (−27%) |
+| BusyBox ash | 10.29 → 9.35 (−9%) | | 31.38 → 25.56 (−19%) |
+| Bash | 27.41 → 27.16 | | 47.53 → 47.69 |
+| zsh | 40.62 → 38.93 | | 134.77 → 134.73 |
+
+Not yet run through the suite: dash's `local x` keeps the outer value, so
+pre-declared names must start empty, and code must not tell unset from
+empty for them. The cheapest form for round 4 alone is one line: declare
+the handler's names in `yamx__scan_B`. The general form is one list of
+names set empty in `yamx__main`.
+
+**Decision for Marek:** the shared line loop costs nothing in dash and ash
+once its handler's locals are not fresh; in Bash and zsh it costs about
+10% and 5%. The eval-free core is the larger cost, in zsh most of all.
 
 **Not done:** `yamx__writtenkey` stays code: its two rules don't form a
 table. `yamx-json.sh`'s typed range repeats `yamx-typed.sh`'s writers;
