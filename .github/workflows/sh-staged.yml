@@ -1,0 +1,191 @@
+name: sh-staged prototype
+# The prototype's checks and measurements (prototype/sh-staged/README.md), on
+# every push to its branch. GitHub dispatches only workflows on the default
+# branch, so this one runs on push; each job has its own runner, so jobs
+# never share a CPU.
+on:
+  push:
+    branches: [prototype/sh-staged]
+permissions:
+  contents: read
+env:
+  SHELLSPEC: .tools/shellspec/shellspec
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shells
+        run: sudo apt-get update && sudo apt-get install -y dash zsh busybox
+      - name: Install the ShellCheck release scripts/lint.sh pins
+        env:
+          VERSION: 0.11.0
+          SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+        run: |
+          archive=$RUNNER_TEMP/shellcheck.tar.gz
+          curl -fsSLo "$archive" "https://github.com/koalaman/shellcheck/releases/download/v$VERSION/shellcheck-v$VERSION.linux.x86_64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v$VERSION" >> "$GITHUB_PATH"
+      - name: ShellCheck the prototype's files
+        run: shellcheck -s sh -f gcc prototype/sh-staged/*.sh prototype/sh-staged/src/*.sh
+      - name: ShellCheck the code every rule table compiles to
+        run: sh prototype/sh-staged/lint-tables.sh
+      - name: The library's probe in four shells
+        run: |
+          dash prototype/sh-staged/probe.sh
+          bash prototype/sh-staged/probe.sh
+          busybox ash prototype/sh-staged/probe.sh
+          zsh -c 'emulate sh; . prototype/sh-staged/probe.sh'
+
+  # The shared spec suite for each implementation variant (variants.sh) in
+  # each required shell: r4-nofresh and r4-adaptive must pass it too.
+  suite:
+    name: suite (${{ matrix.variant }}, ${{ matrix.shell }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [dash, bash, zsh]
+        variant: [r4, r4-nofresh, r4-adaptive]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shells
+        run: sudo apt-get update && sudo apt-get install -y dash zsh
+      - name: Check out ShellSpec 0.28.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: shellspec/shellspec
+          ref: 90e48c950239f3b8a9fdfa3e869592872c77b981
+          path: .tools/shellspec
+          persist-credentials: false
+      - name: Build the variant
+        run: sh prototype/sh-staged/variants.sh "$RUNNER_TEMP/v" "$VARIANT"
+        env:
+          VARIANT: ${{ matrix.variant }}
+      - name: Shared spec suite
+        run: YAMX_DIR="$RUNNER_TEMP/v/$VARIANT" YAMX_IMPL=shell YAMX_SHELL="$SHELL_UNDER_TEST" "$SHELLSPEC" --format progress --skip-message quiet spec
+        env:
+          VARIANT: ${{ matrix.variant }}
+          SHELL_UNDER_TEST: ${{ matrix.shell }}
+
+  # Alpine (musl dash and BusyBox ash, as yamx's own alpine job): the suite
+  # for each variant, the probe, and the claims, which time through
+  # /proc/uptime there (BusyBox date has no %N).
+  alpine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build yamx's pinned Alpine image
+        run: docker build -f test/portability/Containerfile -t yamx-quality-alpine .
+      - name: Suite, probe and claims in Alpine
+        run: |
+          docker run --rm --network=none -v "$PWD:/src:ro" -w /src yamx-quality-alpine sh -euc '
+            apk info -v 2> /dev/null | grep -E "^(dash|busybox)-"
+            sh prototype/sh-staged/variants.sh /tmp/v r4 r4-nofresh r4-adaptive
+            for v in r4 r4-nofresh r4-adaptive; do
+              for s in dash /bin/ash; do
+                echo "== suite $v $s"
+                YAMX_DIR=/tmp/v/$v YAMX_IMPL=shell YAMX_SHELL=$s "$SHELLSPEC" --format progress --skip-message quiet spec
+              done
+            done
+            dash prototype/sh-staged/probe.sh | tail -n 1
+            ash prototype/sh-staged/probe.sh | tail -n 1
+            status=0
+            sh prototype/sh-staged/claims.sh dash ash || status=$?
+            [ "$status" -ne 3 ] || { echo "::warning::claims UNSTABLE in Alpine; rerunning with REPS=5"; status=0; REPS=5 sh prototype/sh-staged/claims.sh dash ash || status=$?; }
+            [ "$status" -ne 3 ] || { echo "::warning::claims still UNSTABLE in Alpine"; status=0; }
+            exit "$status"
+          '
+
+  # claims.sh in one shell per runner. UNSTABLE (exit 3) reruns once with
+  # more repeats, then warns instead of failing: it means a noisy runner,
+  # not a broken claim.
+  claims:
+    name: claims (${{ matrix.shell }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [dash, bash, zsh, busybox ash]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shells
+        run: sudo apt-get update && sudo apt-get install -y dash zsh busybox
+      - name: Claims
+        env:
+          SHELL_UNDER_TEST: ${{ matrix.shell }}
+        run: |
+          status=0
+          sh prototype/sh-staged/claims.sh "$SHELL_UNDER_TEST" | tee claims.txt || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::warning::UNSTABLE claims; rerunning with REPS=5"
+            status=0
+            REPS=5 sh prototype/sh-staged/claims.sh "$SHELL_UNDER_TEST" | tee claims.txt || status=$?
+          fi
+          { echo "### claims: $SHELL_UNDER_TEST"; echo '```'; cat claims.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 3 ]; then echo "::warning::claims still UNSTABLE"; exit 0; fi
+          exit "$status"
+
+  # bench.sh in one shell per runner: every variant on AM's catalog (pinned)
+  # and the synthetic workloads; parse output must agree. Measurements are
+  # an artifact, and the table goes to the job summary.
+  bench:
+    name: bench (${{ matrix.shell }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shell: dash
+          - shell: bash
+          - shell: zsh
+            parse: '0'
+          - shell: busybox ash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # variants.sh builds r3 from history
+      - name: AM's catalog, pinned
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mareklangiewicz/AM
+          ref: 4042d5d7359bb6527803b6abb1573d20f7f875d8
+          path: .tools/AM
+          sparse-checkout: catalog/apps.yaml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Install shells
+        run: sudo apt-get update && sudo apt-get install -y dash zsh busybox
+      - name: Runner
+        run: |
+          { nproc; grep -m1 'model name' /proc/cpuinfo; uptime; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Bench
+        env:
+          SHELL_UNDER_TEST: ${{ matrix.shell }}
+          PARSE: ${{ matrix.parse || '1' }}
+        run: |
+          status=0
+          sh prototype/sh-staged/bench.sh "$RUNNER_TEMP/bench" "$SHELL_UNDER_TEST" .tools/AM/catalog/apps.yaml || status=$?
+          cat "$RUNNER_TEMP/bench/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/bench/results.tsv
+          if-no-files-found: warn

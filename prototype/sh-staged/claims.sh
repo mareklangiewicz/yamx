@@ -12,13 +12,14 @@
 # failing after a shell update is the point: the README's numbers no longer
 # hold. Run it on an idle machine, alone; it takes a few minutes.
 #
-# Needs a date(1) with %N (GNU coreutils or uutils; not BusyBox).
+# Times with date +%N, or /proc/uptime where date lacks it (timing.sh).
 # shellcheck shell=sh disable=SC2016,SC2154,SC2034
 # SC2154, SC2034: measure and verdict pass variables by name through eval.
 set -f
 here=prototype/sh-staged
 [ -f "$here/claims.sh" ] || { echo 'run from the repo root' >&2; exit 2; }
-case $(date +%N) in *[!0-9]* | '') echo 'claims.sh needs date +%N (GNU or uutils date)' >&2; exit 2 ;; esac
+# shellcheck source=/dev/null # timing.sh is checked on its own
+. ./$here/timing.sh
 REPS=${REPS:-3} SPREAD=${SPREAD:-25}
 work=${TMPDIR:-/tmp}/sh-staged-claims.$$
 mkdir "$work" || exit 2
@@ -38,11 +39,12 @@ measure() {
     i=1
     while [ "$i" -lt "$#" ]; do
       eval "n=\${$i} c=\${$((i + 1))}"
-      s=$(date +%s%N)
+      now_ms
+      s=$now
       # shellcheck disable=SC2086 # 'busybox ash' is two words
       $sh_ -c "$c" > /dev/null 2> "$work/err" || printf 'ERROR    %s %s: %s\n' "$sh_" "$n" "$(head -n 1 "$work/err")"
-      e=$(date +%s%N)
-      t=$(((e - s) / 1000000))
+      now_ms
+      t=$((now - s))
       eval "lo=\${lo_$n-} hi=\${hi_$n-}"
       [ -n "$lo" ] && [ "$lo" -le "$t" ] || lo=$t
       [ -n "$hi" ] && [ "$hi" -ge "$t" ] || hi=$t
