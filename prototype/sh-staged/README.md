@@ -214,24 +214,64 @@ Scope: more simplification through the library, prototype and shell only.
 round 3 → 4: core 738 → 722, JSON 102 → 94, CLI 65 → 51, typed 92 → 92.
 Tables: 7 → 19. Evals outside the library: 20 → 0.
 
-**Evidence (myxps, a loaded machine):**
+**Evidence:**
 - Shared suite: 382 pass in dash, Bash, zsh (10 skips, as in `src/`) and
   Alpine's dash. `probe.sh` passes in dash, Bash, BusyBox ash, zsh and
   Alpine. ShellCheck is clean on every file and on `lint-tables.sh`'s output.
-- AM's catalog, typed parse in dash: byte-identical to round 3.
-- **Cost:** typed validate on the catalog's first 10,000 lines, minimum of
-  three alternating runs: dash 1.90 → 2.91 s (+53%), Bash 6.09 → 8.72 s
-  (+43%). Both scale alike with input size (5k, 10k, 20k lines). An xtrace
-  count on 500 lines puts the difference in the `shc_set`/`shc_get` calls,
-  about 18 a line (duplicate buckets, the close walk, the stacks). The
-  per-line handler call costs 0.02 s in dash per 10,000 lines; the name
-  check itself, the new `emptykind` and startup (+11 ms) little.
-  Whole-catalog timings swung 3x between runs on this load, so none are
-  quoted.
+- AM's catalog, typed parse: output byte-identical to `src/` (48,131
+  records) for round 3, round 4 and r4h below, in dash and Bash.
 
-**Decision for Marek:** the eval-free core is the costliest part of this
-round. Putting `eval` back in `yamx__node`, `yamx__dupcheck` and
-`yamx__close` would recover most of it and keep the rest.
+**Benchmark (myxps, idle, 2026-12-07):** one run at a time, typed resolver,
+the library sourced directly. Seconds; the minimum of two runs, except parse
+(one run) and startup (50 runs in total). `src` is `main`'s `src/`; r4h is
+round 4 with `eval` put back in `yamx__node`, `yamx__dupcheck`,
+`yamx__close`, `yamx__segment` and `yamx__path`.
+
+| Workload | Shell | src | round 3 | round 4 | r4h |
+|---|---|---|---|---|---|
+| AM catalog validate (1.77 MB) | dash | 7.09 | 10.00 | 17.91 | 15.91 |
+| | Bash | 25.89 | 31.35 | 44.42 | 42.32 |
+| | zsh | 35.90 | 77.54 | 125.49 | 94.77 |
+| AM catalog parse | dash | 12.61 | 15.85 | 24.34 | 21.80 |
+| | Bash | 45.77 | 52.27 | 72.54 | 68.39 |
+| 16,000 numbered keys | dash | 2.17 | 1.98 | 3.08 | 2.59 |
+| | Bash | 8.69 | 8.28 | 11.49 | 10.63 |
+| | zsh | 11.69 | 13.76 | 18.41 | 15.59 |
+| 200 near-cap lines: backslash runs | dash | 1.09 | 1.63 | 1.70 | 1.64 |
+| | Bash | 3.60 | 4.81 | 5.27 | 5.16 |
+| | zsh | 6.22 | 11.73 | 11.94 | 12.15 |
+| escaped quotes | dash | 1.74 | 1.57 | 1.61 | 1.64 |
+| | Bash | 6.93 | 5.60 | 5.66 | 5.81 |
+| | zsh | 9.67 | 11.17 | 11.20 | 11.03 |
+| trailing spaces | dash | 0.31 | 0.99 | 1.04 | 1.01 |
+| | Bash | 0.28 | 2.07 | 2.15 | 2.05 |
+| | zsh | 0.49 | 0.32 | 0.38 | 0.35 |
+| `\n` escapes | dash | 0.57 | 0.95 | 0.99 | 1.01 |
+| | Bash | 1.70 | 2.75 | 3.01 | 2.88 |
+| | zsh | 3.12 | 5.91 | 6.17 | 6.08 |
+| startup, 50 runs | dash | 0.93 | 0.83 | 1.07 | 1.06 |
+| | Bash | 1.78 | 1.99 | 2.48 | 2.37 |
+| | zsh | 1.38 | 1.89 | 2.38 | 2.37 |
+
+The hostile lines (about 970 bytes each) cost the same in rounds 3 and 4:
+the work is per byte, inside one line. Round 4's cost is per line and per
+node, so it shows on the catalog and the numbered keys: on the catalog,
++79% dash, +42% Bash and +62% zsh over round 3, and 2.5x, 1.7x and 3.5x
+over `src/`.
+
+**Where round 4's cost goes** (dash, catalog validate, one run each in a
+later session, when round 3 took 11.0 s and round 4 19.8 s): round 3's B
+loop in place of `yamx__lines` + `yamx__bline` saves 3.3 s, `eval` in the
+hot path (r4h) 2.8 s, and the old `emptykind` nothing measurable. All of them
+together, with the `shc_code_*`/`shc_table_*` variables unset, run in 13.2 s,
+so about 2 s is not attributed. A micro-benchmark had put the per-line
+call at 0.02 s per 10,000 lines; on the real loop it costs far more, so the
+earlier reading of the xtrace count was wrong.
+
+**Decision for Marek:** the two costly simplifications are the shared line
+loop (M and B in one loop with per-line handlers) and the eval-free core.
+Reverting either one keeps the rest of round 4 and gets back about a third
+of the cost each.
 
 **Not done:** `yamx__writtenkey` stays code: its two rules don't form a
 table. `yamx-json.sh`'s typed range repeats `yamx-typed.sh`'s writers;
