@@ -45,7 +45,7 @@ try {
   if (!quick) {
     // Skip lists are expected: shell-only groups, and one profile standalone.
     const spec = ['--format', 'progress', '--skip-message', 'quiet', 'spec'];
-    for (const shell of ['dash', 'bash', 'zsh']) {
+    for (const shell of ['dash', 'bash', 'zsh', 'mksh']) {
       run(`Required shell: ${shell}`, shell, ['-c', 'exit 0']);
       run(`Shared specification: ${shell}`, shellspec, spec, { YAMX_IMPL: 'shell', YAMX_SHELL: shell });
       for (const profile of ['M', 'B'])

@@ -4,7 +4,7 @@
 // directories and the copy guide all read this one list, so a documented file
 // set is also the tested file set.
 export const profileFolders = { M: 'minimal', B: 'balanced' };
-const shellRuntime = 'POSIX shell builtins (dash, Bash, native zsh, BusyBox ash); `cat`, `mkdir`, `rm` and private temporary storage only to stage standard input';
+const shellRuntime = 'Shell builtins including `local` (dash, Bash, native zsh, BusyBox ash, Linux mksh); `cat`, `mkdir`, `rm` and private temporary storage only to stage standard input';
 const jsRuntime = 'Native ES modules and language builtins';
 const luaRuntime = 'Lua 5.1/LuaJIT or newer; builtins only';
 const languages = [

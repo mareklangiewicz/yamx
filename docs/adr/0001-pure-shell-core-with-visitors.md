@@ -4,9 +4,10 @@ status: accepted
 
 # The shell core is pure shell, with resolvers and visitors as shell functions
 
-The shell implementation's core parses in POSIX shell builtins alone, with no
-awk, sort or od, and calls resolvers and visitors (GLOSSARY.md) as shell
-functions in the caller's own shell. Marek chose it on 2026-11-30, after the
+The shell implementation's core uses shell builtins, including the widely
+available extension `local`. It calls resolvers and visitors (GLOSSARY.md) as
+shell functions in the caller's own shell. The tested interpreters are listed
+in [Shell](../interfaces.md#shell-library). Marek chose it on 2026-11-30, after the
 composable-parsing grilling (2026-11-29), for fewer moving parts and in-shell
 composition: a visitor can fill Bash arrays or set variables, which no awk
 stage can. It trades speed for that. A pure-shell parser was assumed hopeless

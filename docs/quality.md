@@ -8,7 +8,7 @@ experiment.
 
 ## Fast loop
 
-Install Node 24+, dash, Bash, native zsh, Lua 5.1, LuaJIT, Lua 5.4,
+Install Node 24+, dash, Bash, native zsh, mksh, Lua 5.1, LuaJIT, Lua 5.4,
 ShellSpec 0.28.1, and ShellCheck 0.11.0.
 Local lint uses `shellcheck-capped` (Marek's systemd cgroup wrapper); on another
 Linux machine provide an equivalent memory-capped wrapper. `scripts/lint.sh`
@@ -55,7 +55,7 @@ documentation links and anchors must resolve.
 
 The gate runs bounded ShellCheck, JavaScript syntax checks, and the shared
 ShellSpec specification in `spec/` through the CLI under test
-(`spec/spec_helper.sh`): `yamx-cli.sh` under dash, Bash and zsh, `yamx-cli.mjs`,
+(`spec/spec_helper.sh`): `yamx-cli.sh` under dash, Bash, zsh and mksh, `yamx-cli.mjs`,
 and `yamx-cli.lua` under Lua 5.1, LuaJIT and Lua 5.4. It covers the core and
 raw resolver (`core_spec.sh`), the typed resolver (`typed_spec.sh`), JSON
 export (`json_spec.sh`), the CLI contract and records (`cli_spec.sh`) and the
@@ -126,7 +126,7 @@ preferred; justified sorting is allowed. Explain the algorithm and use
 adversarial scaling measurements as evidence. Timing cannot prove asymptotics,
 and POSIX/JS interfaces do not promise formal bounds for every implementation.
 
-The shell core is POSIX shell builtins alone (ADR 0001). It reads lines with
+The shell core uses shell builtins, including `local` (ADR 0001). It reads lines with
 `read`, matches them with `case`, and splits them with `IFS`, which stay
 linear; pass 1 checks a whole document in a subshell, and pass 2 writes only
 for an accepted one. Duplicate keys go into LF-separated buckets per open
@@ -171,7 +171,7 @@ the runs, quadratic in their number. Records separated by TAB likewise use
 the doubled TAB or a `\001` substitution, and dash a cut past the key,
 quadratic in long keys. Both dash routes are known gaps (#33).
 
-Shell runtime dependencies are POSIX shell builtins; `cat`, `mkdir` and `rm`
+The shell uses builtins including `local`. The external commands `cat`, `mkdir` and `rm`
 stage standard input, which every operation reads twice, in private
 temporary storage. This is an independent shell implementation, not a
 wrapper around the JavaScript parser. Input must remain stable while

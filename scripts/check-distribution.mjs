@@ -30,7 +30,7 @@ function run(label, command, args, extra = {}) {
 }
 const cli = language => join(temporary.directory, `${language}-cli`);
 try {
-  const shells = onlyShell ? [onlyShell] : all ? ['dash', 'bash', 'zsh', ...(alpineGate(env) ? ['/bin/ash'] : [])] : [];
+  const shells = onlyShell ? [onlyShell] : all ? ['dash', 'bash', 'zsh', 'mksh', ...(alpineGate(env) ? ['/bin/ash'] : [])] : [];
   for (const shell of shells) {
     run(`Standalone ${profile} specification: ${shell}`, shellspec, ['--format', 'progress', '--skip-message', 'quiet', 'spec'],
       { YAMX_IMPL: 'shell', YAMX_SHELL: shell, YAMX_DIR: cli('shell') });

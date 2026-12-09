@@ -2,9 +2,9 @@
 # ShellCheck: field splitting under set -f is how this file parses (SC2086),
 # operations run in subshell bodies by design (SC2030, SC2031), functions
 # share state through globals (SC2034, SC2154), and IFS='\' splits on
-# backslashes (SC1003, SC2141). `local` is in all four shells (SC3043).
-# YAMX core library (#24) for YAM(M) and YAM(B), in POSIX shell builtins
-# alone (ADR 0001), for dash, Bash, native zsh and BusyBox ash.
+# backslashes (SC1003, SC2141). `local` is a supported extension (SC3043).
+# YAMX core library (#24) for YAM(M) and YAM(B), in shell builtins
+# including `local` (ADR 0001). See docs/interfaces.md for tested shells.
 # Source it, then call yamx_validate, yamx_parse or yamx_generate:
 #
 #   . ./yamx.sh

@@ -1,6 +1,6 @@
 #!/bin/sh
-# YAMX CLI (#21) over the shell library and add-ons beside this file, for
-# dash, bash, native zsh and BusyBox ash:
+# YAMX CLI (#21) over the shell library and add-ons beside this file. For
+# tested shells, see docs/interfaces.md.
 #   sh yamx-cli.sh [--profile M|B] [--resolver raw|typed|PATH] [--sep C] [--rs C] validate|parse|generate|json FILE|-
 # The same flags and records as yamx-cli.mjs and yamx-cli.lua. Records are
 # `depth SEP kind SEP key SEP value RS`, in preorder, with the value last;

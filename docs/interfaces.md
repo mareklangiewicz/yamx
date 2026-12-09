@@ -114,10 +114,11 @@ yamx_generate [--profile M|B] [--sep C] [--rs C] --resolver raw|typed|NAME FILE|
 yamx_json     [--sep C] [--rs C] FILE|-
 ```
 
-The files only define functions, in POSIX shell builtins alone (ADR 0001),
-under dash, Bash, native zsh and BusyBox ash. Each operation has a subshell
-body, so its locale, options, umask, traps and variables never leak into the
-caller. It reads its input twice: the first pass checks everything, and only
+The library uses POSIX shell syntax and selected extensions such as `local`
+(ADR 0001). Tested interpreters are dash, Bash, native zsh, BusyBox ash and
+Linux mksh R59. Each operation runs in a subshell, which isolates its locale,
+options, umask, traps and variables from the caller. It reads its input
+twice: the first pass checks everything, and only
 an accepted input reaches the second, which writes, so invalid input never
 publishes output. `-` therefore stages standard input once into private
 temporary storage, with `cat`, `mkdir` and `rm`, the only programs the
@@ -127,6 +128,28 @@ outside the precondition: dash, Bash and ash `read` drop NUL silently. Under
 zsh, the UTF-8 structure check is partial: truncated sequences and stray
 continuation bytes pass (zsh 5.9 does not split on high bytes in `IFS`).
 Excluded and overlong sequences are still rejected.
+
+Use `local` for helper scratch variables. Initialize them explicitly when
+the initial value matters, since a bare declaration can inherit the outer
+value. Document any local state shared intentionally with called functions
+through dynamic scope.
+
+### Android
+
+Both standalone shell CLIs passed a smoke test under stock `adb shell` on a
+Samsung SM-T865 running Android 12 (API 32), with Android mksh R59
+(2020-05-16). The checks covered local scope, typed validation, file and stdin
+parsing, generation, JSON export, malformed input, and staging cleanup.
+Copy the four shell files for the desired profile into a writable device
+directory, then invoke the device interpreter explicitly:
+
+```sh
+adb shell '/system/bin/sh /data/local/tmp/yamx/yamx-cli.sh validate /data/local/tmp/yamx/input.yaml'
+adb shell -T '/system/bin/sh /data/local/tmp/yamx/yamx-cli.sh validate -' < input.yaml
+```
+
+Stdin staging needs a writable `TMPDIR`. On the tested device, ADB set it to
+`/data/local/tmp`.
 
 ## Records
 

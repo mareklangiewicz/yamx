@@ -2,7 +2,7 @@
 # ShellCheck: field splitting under set -f is how this file parses (SC2086),
 # operations run in subshell bodies by design (SC2030, SC2031), functions
 # share state through globals (SC2034, SC2154), and IFS='\' splits on
-# backslashes (SC1003, SC2141). `local` is in all four shells (SC3043).
+# backslashes (SC1003, SC2141). `local` is a supported extension (SC3043).
 # YAMX JSON export add-on (#26) for the shell core library. Source the core
 # first, then this file, and export parse records:
 #

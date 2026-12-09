@@ -34,7 +34,7 @@ jobs:
           node-version: '24.16.0'
           cache: npm
       - name: Install required shells
-        run: sudo apt-get update && sudo apt-get install -y dash bash zsh lua5.1 lua5.4 luajit
+        run: sudo apt-get update && sudo apt-get install -y dash bash zsh mksh lua5.1 lua5.4 luajit
       - name: Install the ShellCheck release scripts/lint.sh pins
         env:
           VERSION: 0.11.0

@@ -24,12 +24,13 @@ future features.
   docs/interfaces.md). `dist/` holds the same 12 files per profile, assembled
   by `scripts/distribute.mjs`; never edit them by hand.
 - Keep future ideas separate from implemented guarantees.
-- Maintain independent POSIX shell, plain JavaScript, and Lua implementations.
-- The shell implementation is POSIX shell builtins alone (ADR 0001), plus
+- Maintain independent shell, plain JavaScript, and Lua implementations.
+- The shell implementation uses shell builtins, including `local` (ADR 0001), plus
   cat, mkdir and rm with private temporary storage only to stage standard
   input, which every operation reads twice. Justify and test added
   dependencies. Keep this implementation independent of JavaScript.
-  Resolvers are shell functions (docs/interfaces.md).
+  For supported shells and scoping guidance, see docs/interfaces.md.
+  Resolvers are shell functions.
 - JavaScript uses native ES modules and Node builtins, with no build step or
   runtime packages. Keep the library independent of any GitHub Action wrapper.
 - Lua targets Lua 5.1/LuaJIT and newer Lua, using builtins only in the library.
@@ -71,8 +72,8 @@ Keep diagnostics useful and test stable error codes and line numbers.
 
 Before changing code or quality controls, read `docs/quality.md` for the
 regression-first workflow, resource budgets, and definition of done.
-`sh scripts/check.sh` is the complete gate; dash, Bash, and native zsh are
-required targets. `sh scripts/check.sh --quick` is the seconds-long editing loop
+`sh scripts/check.sh` is the complete gate; dash, Bash, native zsh, and mksh
+are required targets. `sh scripts/check.sh --quick` is the seconds-long editing loop
 and the pre-push hook; the complete gate and the heavier jobs run in CI.
 Agents push finished batches to main themselves, without asking, until YAMX
 1.0 (Marek, 2026-11-29). After a push, watch CI in the background and keep
