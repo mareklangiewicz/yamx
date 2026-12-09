@@ -228,10 +228,8 @@ yamx__utf8() {
   # GAP (ADR 0001): zsh 5.9 does not split on high bytes in IFS (measured),
   # so zsh gets only the substring checks above.
   [ -z "${ZSH_VERSION-}" ] || return 0
-  local ifs=$IFS need=0 first=1 f
-  IFS=$yamx__contifs
+  local IFS="$yamx__contifs" need=0 first=1 f
   set -- ${1}x
-  IFS=$ifs
   for f do
     if [ -z "$first" ]; then
       [ "$need" -gt 0 ] || return 1
@@ -295,10 +293,8 @@ yamx_is_scalar() {
 # yamx__scalar (quotes included) and yamx__after. A backslash consumes the
 # next character, so a quote closes when an even backslash run precedes it.
 yamx__qend() {
-  local ifs=$IFS f bs
-  IFS='"'
+  local IFS='"' f
   set -- ${1#?}x
-  IFS=$ifs
   yamx__cat0
   yamx__cat '"'
   while [ $# -gt 1 ]; do
@@ -308,9 +304,7 @@ yamx__qend() {
     yamx__bsrun "$f"
     if [ $((yamx__n % 2)) -eq 0 ]; then
       yamx__scalar=$yamx__acc$yamx__buf
-      IFS='"'
       yamx__after=$*
-      IFS=$ifs
       yamx__after=${yamx__after%x}
       return 0
     fi
@@ -340,10 +334,8 @@ yamx__escape() {
 # Replace each $1, one byte other than IFS white space (or a lone TAB), in
 # $3 with $2.
 yamx__swap() {
-  local ifs=$IFS f first=1 rep=$2
-  IFS=$1
+  local IFS="$1" f first=1 rep=$2
   set -- ${3}x
-  IFS=$ifs
   yamx__cat0
   for f do
     if [ -n "$first" ]; then first=; else yamx__cat "$rep"; fi
@@ -389,10 +381,8 @@ yamx__swaptabs() {
 # number of separators after the last nonempty field.
 yamx__bsrun() {
   case $1 in *\\) ;; *) yamx__n=0; return ;; esac
-  local ifs=$IFS f i=0 last=0
-  IFS='\'
+  local IFS='\' f i=0 last=0
   set -- ${1}x
-  IFS=$ifs
   for f do
     i=$((i + 1))
     [ "$i" -eq $# ] || [ -z "$f" ] || last=$i
@@ -474,14 +464,13 @@ yamx__fail() {
 # measured; fine buckets for every key made AM's catalog 60% slower), so most
 # keys stay coarse, and a mapping's buckets are unset when it closes.
 yamx__dupcheck() {
-  local depth=$1 key=$2 at=$3 n b stored count t ifs=$IFS
+  local depth=$1 key=$2 at=$3 n b stored count t
   case $key in
     *[!A-Za-z0-9_]*)
-      IFS=$yamx__punct
+      local IFS="$yamx__punct"
       set -- ${key}x
       IFS=_
       n=$*
-      IFS=$ifs
       n=${n%x} ;;
     *) n=$key ;;
   esac
@@ -515,13 +504,11 @@ yamx__dupcheck() {
 # A node at depth $1 closes every collection from that depth down: unset
 # their buckets.
 yamx__close() {
-  local d=$1 list ifs=$IFS
+  local IFS=' ' d=$1 list
   while [ "$d" -le "$yamx__top" ]; do
     eval "list=\${yamx__U_$d-}"
     if [ -n "$list" ]; then
-      IFS=' '
       unset $list
-      IFS=$ifs
       eval "yamx__U_$d="
     fi
     d=$((d + 1))
@@ -651,10 +638,8 @@ yamx__lex() {
         *' #'*)
           # A hash starts a comment only after a space; keep the fields up to
           # the first one that ends with a space.
-          local ifs=$IFS f joined=''
-          IFS='#'
+          local IFS='#' f joined=''
           set -- ${v}x
-          IFS=$ifs
           yamx__cat0
           for f do
             [ -z "$joined" ] || yamx__cat '#'

@@ -50,10 +50,8 @@ yamx__typed_int() {
 # YAML escapes wait for a real need (#22).
 yamx__typed_decode() {
   case $1 in *\\*) ;; *) yamx_value=$1; return 0 ;; esac
-  local ifs=$IFS f esc=1 d
-  IFS='\'
+  local IFS='\' f esc=1 d
   set -- ${1}x
-  IFS=$ifs
   yamx__cat0
   yamx__cat "$1"
   shift

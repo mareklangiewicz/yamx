@@ -195,6 +195,26 @@ EOF
       The output should eq "$(printf '%s\n' '0|map||' '1|flag|a|yes' '1|scalar|b|"x"')"
     End
 
+    It 'restores the caller IFS before invoking a resolver'
+      parse_with_ifs() {
+        library '
+          IFS="|"
+          inherited_from_scalar() {
+            [ "$IFS" = "|" ] && yamx_typed_from_scalar "$1"
+          }
+          inherited_to_scalar() { yamx_typed_to_scalar "$@"; }
+          yamx_parse --resolver inherited -
+        '
+      }
+      Data
+        #|"a:b": "a\"b"
+        #|next: value # comment
+      End
+      When call parse_with_ifs
+      The status should be success
+      The output should eq "$(printf '%s\n' '0|map||' '1|str|a:b|a"b' '1|str|next|value')"
+    End
+
     It 'reports a hook rejection on its input line, with the path'
       Data
         #|a: yes
