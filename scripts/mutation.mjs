@@ -88,7 +88,7 @@ const mutations = [
   ['JS CLI record terminator choice', 'src/yamx-cli.mjs', '[\\x01-\\x08\\x0a-\\x0c', '[\\x01-\\x0c', ['cli_spec.sh'], ['B']],
 
   ['Lua duplicate keys', 'src/yamx.lua', "if frame.keys[key] then fail('E_DUPLICATE'", "if false then fail('E_DUPLICATE'", ['core_spec.sh'], ['B']],
-  ['Lua byte gate', 'src/yamx.lua', "document = '[^\\10\\32-\\126]'", "document = '[^\\9-\\126]'", ['core_spec.sh'], ['B']],
+  ['Lua byte gate', 'src/yamx.lua', "document = '^[\\32-\\126\\10]*()'", "document = '^[\\9-\\126]*()'", ['core_spec.sh'], ['B']],
   ['Lua quoted key text', 'src/yamx.lua', "and not key:find('[\"\\\\]')", '', ['core_spec.sh'], ['B']],
   ['Lua UTF-8 surrogates', 'src/yamx.lua', 'b1 == 237 and 159 or 191', '191', ['core_spec.sh'], ['B']],
   ['Lua ASCII outside quotes', 'src/yamx.lua', "if text:find('[^\\32-\\126]') then fail('E_CHARACTER'", "if false then fail('E_CHARACTER'", ['core_spec.sh'], ['B']],
